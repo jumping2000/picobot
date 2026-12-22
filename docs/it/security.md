@@ -119,7 +119,12 @@ Limiti dell'installazione da chat:
 > - Il codice generato ha **accesso libero alla rete**.
 > - Gira con lo stesso utente del bot, quindi **può leggere `data/`** (database, stato Telegram, outbox).
 > - Analyst e Writer non sono isolati l'uno dall'altro.
-> - **I tool MCP non chiedono conferma.**
+> - **Conferme MCP dipendenti dalle annotazioni (`mcp_guard`).** Con `picobot.confirm: "auto"` (default) i tool MCP
+  annotati dal server con `destructiveHint: true` o `readOnlyHint: false` richiedono conferma umana (su Telegram e
+  CLI una volta per tool per richiesta; sull'API solo con `approve_code: true`; su email e schedule sono sempre
+  rifiutati). Tuttavia le annotazioni provengono dal server: un server che modifica dati senza dichiarare annotazioni
+  viene considerato di sola lettura finché non imposti `"unannotated": "confirm"` o `"confirm": "all"` in
+  `mcp_config.json` (vedi [mcp.md](mcp.md#conferma-delle-azioni-mcp_guard)).
 > - Dopo la prima conferma di una richiesta, le esecuzioni successive della stessa richiesta non vengono mostrate
 >   prima di partire: controllale dopo con `/trace` o nel log.
 > - **Fuori da Docker su Windows** i limiti di CPU, memoria e dimensione dei file non vengono applicati: restano
@@ -131,10 +136,10 @@ Limiti dell'installazione da chat:
 ## Checklist di hardening
 
 - [ ] Tieni `TELEGRAM_ALLOWED_USER_IDS` al minimo e `ALLOW_ALL_USERS=false`.
-- [ ] Metti in `ADMIN_USER_IDS` solo chi può cambiare le skill, oppure lascia la chiave vuota.
+- [ ] Metti in `ADMIN_USER_IDS` solo chi può gestire skill e server MCP (`/skill_add`, `/mcp`, `/mcp_reload`), oppure lascia la chiave vuota.
 - [ ] Usa token API lunghi e casuali, uno per client.
 - [ ] Lascia `API_BIND=127.0.0.1`, oppure abilita TLS (`API_SSL_CERTFILE`/`API_SSL_KEYFILE`) o un reverse proxy.
 - [ ] Non fare mai commit di `.env` (è in `.gitignore`).
-- [ ] Rivedi `config/mcp_config.json`: server fidati, perimetro minimo.
+- [ ] Rivedi `config/mcp_config.json`: server fidati, `exclude_tools`/`include_tools` per ridurre la superficie e `"unannotated": "confirm"` (o `"confirm": "all"`) sui server con accesso in scrittura privi di annotazioni MCP.
 - [ ] Usa `approve_code: true` solo per richieste di cui ti fidi.
 - [ ] Se serve, limita la rete in uscita del container a livello di Docker o firewall.

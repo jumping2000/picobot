@@ -29,9 +29,10 @@ ENV_ONLY = frozenset({
 BLOCKS: dict[str, tuple[str, ...]] = {
     "telegram": ("allow_all_users", "reply_format"),
     "paths": ("data_dir", "workspace_dir", "mcp_config_path"),
+    "mcp": ("mcp_health_interval_s", "mcp_retry_max_s"),
     "memory": ("history_runs", "enable_memory", "enable_learning", "enable_session_summaries", "enable_critic",
                "team_max_iterations"),
-    "web": ("region",),
+    "web": ("region", "brave_max_tokens"),
     "code": ("code_timeout_s", "code_max_output", "confirm_timeout_s", "code_node_mem_mb", "code_max_runs",
              "node_path", "allow_code"),
     "outputs": ("max_output_mb", "max_output_files", "output_extensions", "outbox_ttl_h"),
@@ -160,6 +161,10 @@ class Settings(BaseSettings):
     workspace_dir: Path = Path("/app/workspace")  # file di lavoro dell'agente
     mcp_config_path: Path = Path("/app/config/mcp_config.json")
 
+    # --- MCP ---
+    mcp_health_interval_s: int = Field(default=60, ge=10)   # ping ai server connessi e retry dei caduti
+    mcp_retry_max_s: int = Field(default=600, ge=60)        # backoff massimo per i server giu'
+
     # --- Sessione / memoria / costi ---
     history_runs: int = 6
     enable_memory: bool = True
@@ -169,8 +174,9 @@ class Settings(BaseSettings):
     team_max_iterations: int = 3
 
     # --- Ricerca web ---
-    region: str = "it-it"   # regione dei risultati DDGS (es. us-en, uk-en)
+    region: str = "it-it"   # regione dei risultati (es. it-it, us-en, gb-en, wt-wt)
     brave_api_key: str = ""   # API Brave Search: vuota = motore Brave saltato
+    brave_max_tokens: int = Field(default=2048, ge=1024, le=32768)   # budget di token di estratti Brave LLM Context
 
     # --- Codice generato ---
     code_timeout_s: int = 30

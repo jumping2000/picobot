@@ -24,6 +24,8 @@ Disponibili su Telegram e nella CLI.
 | `/skills` | Skill installate |
 | `/skill_add <link>` | Installa una skill da un URL `https://` (zip o repository git); solo amministratori. Su Telegram anche un allegato `.zip` con didascalia `/skill_add`; nella CLI anche un percorso locale. Vedi [skills.md](skills.md#da-telegram-e-dalla-chat-cli) |
 | `/skill_remove <nome>` | Rimuove una skill; solo amministratori |
+| `/mcp` | Stato dei server MCP (connessi, giù con prossimo tentativo, disabilitati); su Telegram solo amministratori |
+| `/mcp_reload` | Rilegge `config/mcp_config.json` senza riavviare il processo; su Telegram solo amministratori. Vedi [mcp.md](mcp.md) |
 | `/trace` | Percorso dell'ultima richiesta: team, agenti, tool ed esiti (con `TRACE_ENABLED=true`) |
 | `/selftest` | Solo amministratori: verifica che `outputs/` sia scrivibile, che Python e Node ci siano, che il bottone di conferma funzioni, che il codice giri e che un file venga consegnato |
 
@@ -101,6 +103,12 @@ sorgente) e due bottoni, **Conferma** e **Annulla**. La risposta vale per tutta 
 La CLI funziona allo stesso modo, con una domanda `[y/N]`. Gli altri canali non chiedono mai: l'API esegue codice
 solo con `approve_code: true`, uno schedule solo se è stato approvato alla creazione, e l'email è pre-approvata
 (vedi sotto). Con `code.allow_code: false` nessun canale esegue codice, script delle skill compresi.
+
+**Conferma delle azioni MCP.** Gli stessi bottoni **Conferma** / **Annulla** (e `[y/N]` nella CLI) vengono usati da
+`mcp_guard` quando un agente invoca un tool MCP di scrittura o cancellazione (`confirm: "auto"`): la risposta vale per
+quel tool fino a fine richiesta, e in caso di rifiuto viene aggiunto `⚠️ Azione MCP non eseguita: <motivo>`. Sull'API
+serve `"approve_code": true`; via email e nei task programmati le azioni MCP da confermare sono **sempre rifiutate**
+(i tool MCP di sola lettura funzionano normalmente). Dettagli in [mcp.md](mcp.md#conferma-delle-azioni-mcp_guard).
 
 I file creati dagli agenti arrivano come documenti Telegram dopo la risposta.
 

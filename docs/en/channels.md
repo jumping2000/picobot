@@ -24,6 +24,8 @@ Available on Telegram and in the CLI.
 | `/skills` | Installed skills |
 | `/skill_add <link>` | Install a skill from an `https://` URL (zip or git repository); admins only. On Telegram also a `.zip` attachment with caption `/skill_add`; in the CLI also a local path. See [skills.md](skills.md#from-telegram-and-the-cli-chat) |
 | `/skill_remove <name>` | Remove a skill; admins only |
+| `/mcp` | Status of MCP servers (connected, down with next retry, disabled); admins only on Telegram |
+| `/mcp_reload` | Re-read `config/mcp_config.json` without restarting the process; admins only on Telegram. See [mcp.md](mcp.md) |
 | `/trace` | Path of your last request: teams, agents, tools and results (with `TRACE_ENABLED=true`) |
 | `/selftest` | Admins only: checks that `outputs/` is writable, Python and Node are present, the confirmation button works, code runs and a file is delivered |
 
@@ -99,6 +101,12 @@ buttons, **Conferma** (confirm) and **Annulla** (cancel). The answer covers the 
 The CLI works the same way with a `[y/N]` question. The other channels never ask: the API runs code only with
 `approve_code: true`, a schedule only if it was approved at creation, and email is pre-approved (see below). With
 `code.allow_code: false` no code runs on any channel, skill scripts included.
+
+**MCP action confirmation.** The same **Conferma** / **Annulla** buttons (and `[y/N]` in the CLI) are used by
+`mcp_guard` when an agent invokes a write or destructive MCP tool (`confirm: "auto"`): the answer is cached for that
+tool for the rest of the request, and a refusal appends `⚠️ Azione MCP non eseguita: <reason>`. On the API,
+`"approve_code": true` is required; by email and in scheduled tasks, confirmable MCP actions are **always refused**
+(read-only MCP tools work normally). Details in [mcp.md](mcp.md#action-confirmation-mcp_guard).
 
 Files created by the agents arrive as Telegram documents after the answer.
 

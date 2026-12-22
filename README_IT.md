@@ -6,7 +6,7 @@
 
 🇮🇹 Italiano · 🇬🇧 [English](README.md)
 
-[![Versione](https://img.shields.io/badge/versione-0.9.2-blue)](pyproject.toml)
+[![Versione](https://img.shields.io/badge/versione-0.10.0-blue)](pyproject.toml)
 [![Licenza: MIT](https://img.shields.io/badge/licenza-MIT-yellow)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Agno](https://img.shields.io/badge/Agno-3.x-FF6B35)](https://github.com/agno-agi/agno)
@@ -27,21 +27,21 @@
 
 PicoBot è un assistente personale self-hosted. Un **router** su modello economico risponde da solo alle domande
 semplici e delega il resto a una di tre strade: lo **SimpleTeam** veloce (ricerca web, quotazioni, piccoli script
-Python), il **ComplexTeam** potente (ricerca approfondita, analisi, documenti Word/PowerPoint/Excel tramite skill e
-MCP) o il **workflow dei riassunti**. Ricorda per ogni utente un profilo, i progetti e le persone ricorrenti, ed
-esegue task programmati con cron.
+Python e servizi MCP collegati), il **ComplexTeam** potente (ricerca approfondita, analisi, documenti
+Word/PowerPoint/Excel tramite skill e MCP) o il **workflow dei riassunti**. Ricorda per ogni utente un profilo, i
+progetti e le persone ricorrenti, ed esegue task programmati con cron.
 
 ## ✨ Funzionalità
 
 | | |
 |---|---|
 | 🧭 **Instradamento attento ai costi** | Modello economico per router e compiti semplici, modello forte solo per il ComplexTeam |
-| 👥 **Due team di agenti** | SimpleTeam (Web, Finance, Coder) e ComplexTeam (Researcher, Analyst, Writer, Critic) |
+| 👥 **Due team di agenti** | SimpleTeam (Web, Finance, Coder, Integrations) e ComplexTeam (Researcher, Analyst, Writer, Critic) |
 | 📄 **Documenti Office** | Crea file `.docx`, `.pptx`, `.xlsx` con [Agent Skills](docs/it/skills.md) installabili |
-| 🔌 **Server MCP** | Qualsiasi server MCP (stdio o HTTP) in formato Claude Desktop, condiviso dal ComplexTeam |
+| 🔌 **Server MCP** | Qualsiasi server MCP (stdio o HTTP) con catalogo dinamico nel router, health check e riconnessione in background, `/mcp_reload` e conferma sulle azioni di scrittura — vedi [mcp](docs/it/mcp.md) |
 | 🎤 **Messaggi vocali** | Note vocali e file audio Telegram trascritti in locale (faster-whisper su CPU, italiano e inglese) ed eseguiti come testo scritto — vedi [vocali](docs/it/voice.md) |
 | 📚 **Riassunti** | Documenti (PDF, DOCX, TXT, MD, CSV, JSON, LOG; map-reduce in parallelo oltre 100.000 caratteri) e pagine web (`/riassumi <link>`) |
-| 🌐 **Ricerche aggiornate** | Gli agenti conoscono data e ora correnti; la ricerca web interroga un motore alla volta (prima il più affidabile, in base alle ultime 24 ore) e passa al successivo solo se non trova nulla |
+| 🌐 **Ricerche aggiornate** | Gli agenti conoscono data e ora correnti; ricerca web e notizie interrogano un motore alla volta (prima Brave Search API se `BRAVE_API_KEY` è configurata, poi DuckDuckGo/Keenable/Bing/Yahoo ordinati per affidabilità nelle ultime 24 ore) e passano al successivo solo se non trova nulla |
 | 🧠 **Memoria e profilo** | Memorie, profilo strutturato (lingua, fuso, formato, titoli) ed entità, privati per utente |
 | ⏰ **Scheduler** | Task ricorrenti, con cron o a parole ("ogni giorno feriale alle 8…"); l'esito torna sul canale che li ha creati |
 | 🧩 **Skill da chat** | Gli amministratori installano e rimuovono skill da Telegram o dalla CLI (`/skill_add <link>`, uno `.zip` allegato, `/skill_remove`) |
@@ -58,9 +58,9 @@ flowchart TD
     U([Utente: Telegram · CLI · API]) --> R{{"Router<br/>modello economico<br/>sessione, memoria, profilo (scrittura)"}}
     R -- "conversazione, domande generali<br/>(1 chiamata LLM)" --> U
     R -- summarize_document --> W["Workflow DocSummary<br/>estrazione → map (>100k caratteri) → riduzione"]
-    R --> S["SimpleTeam · modello economico"]
+    R --> S["SimpleTeam · modello economico<br/>+ MCP (Integrations)"]
     R --> C["ComplexTeam · modello forte<br/>skill + MCP"]
-    S --> S1[Web] & S2[Finance] & S3[Coder]
+    S --> S1[Web] & S2[Finance] & S3[Coder] & S4[Integrations]
     C --> C1[Researcher] & C2[Analyst] & C3[Writer] & C4[Critic]
     SCH[["Scheduler (cron, SQLite)"]] -. stessi prompt .-> R
 ```
@@ -128,7 +128,9 @@ Misurati con il modello simulato dei test:
 
 > [!WARNING]
 > Il codice generato ha **accesso libero alla rete** e gira con lo stesso utente del bot (può leggere `data/`).
-> L'isolamento reale è il container. **I tool MCP non chiedono conferma**: configura solo server fidati.
+> L'isolamento reale è il container. I tool MCP chiedono conferma se annotati come distruttivi o di scrittura
+> (`confirm: "auto"`), mentre quelli privi di annotazioni sono considerati fidati salvo `"unannotated": "confirm"`:
+> configura solo server fidati.
 
 - Telegram è **fail-closed**: senza ID autorizzati il bot non parte.
 - Token API confrontati a tempo costante; API su `127.0.0.1` di default; HTTPS diretto supportato.

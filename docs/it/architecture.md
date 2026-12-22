@@ -30,7 +30,8 @@ flowchart LR
     R --- DB
     SCH --- DB
     ST & CT --- WS
-    CT --- SK & MCP
+    ST & CT --- MCP
+    CT --- SK
 ```
 
 I canali non toccano mai Agno direttamente: parlano con `PicoBotService`
@@ -43,12 +44,13 @@ Router (Team coordinate, modello ECONOMICO; sessione, memorie, profilo ed entita
  |- risponde da solo a conversazione e domande generali ...... 1 chiamata LLM
  |- summarize_document -> workflow DocSummary (documento caricato, modello economico)
  |- SimpleTeam (modello economico; profilo in sola lettura)
- |    |- Web       ricerca web e notizie (DDGS + Keenable, un motore alla volta)
- |    |- Finance   yfinance (vede i titoli seguiti)
- |    '- Coder     programmi Python (con conferma), file di testo, consegna file
- '- ComplexTeam (modello FORTE per tutti i membri; skill e MCP; profilo in sola lettura)
-      |- Researcher  ricerca web approfondita
-      |- Analyst     ragiona, analizza, calcola (anche con codice); passa il materiale al Writer
+ |    |- Web           ricerca web e notizie (Brave + DDGS + Keenable, un motore alla volta)
+ |    |- Finance       yfinance (vede i titoli seguiti)
+ |    |- Coder         programmi Python (con conferma), file di testo, consegna file
+ |    '- Integrations  servizi MCP collegati (creato quando almeno un server abilitato copre simple o all)
+ '- ComplexTeam (modello FORTE per tutti i membri; skill; MCP su Researcher e Analyst; profilo in sola lettura)
+      |- Researcher  ricerca web approfondita e servizi MCP
+      |- Analyst     ragiona, analizza, calcola (codice, yfinance, MCP); passa il materiale al Writer
       |- Writer      scrive e produce il risultato finale (testo; Word/PowerPoint/Excel con codice) e lo consegna
       '- Critic      rivede la bozza (opzionale, memory.enable_critic)
 ```
@@ -58,13 +60,14 @@ Router (Team coordinate, modello ECONOMICO; sessione, memorie, profilo ed entita
 | Agente | Tool |
 |---|---|
 | Router | `summarize_document`, memoria (`add_memory`…), `update_profile`, `remember_about` |
-| Web | `web_search`, `search_news` (DDGS + Keenable a cascata, vedi sotto) |
+| Web | `web_search`, `search_news` (Brave + DDGS + Keenable a cascata, vedi sotto) |
 | Finance | yfinance (prezzo, info società, storico, raccomandazioni analisti, news) |
 | Coder | `save_python_file`, `run_python`, `save_text_file`, `deliver_file` |
-| Researcher | `web_search`, `search_news`, MCP, skill |
-| Analyst | yfinance, `save_python_file`, `run_python`, `run_node`, `read_document`, MCP, skill — **niente** `deliver_file` |
-| Writer | `save_text_file`, `save_python_file`, `run_python`, `run_node`, `deliver_file`, `read_document`, MCP, skill |
-| Critic | MCP, skill (niente codice) |
+| Integrations | Tool dei server MCP con `scope` `simple` o `all` (protetti da `mcp_guard`) |
+| Researcher | `web_search`, `search_news`, MCP (`scope` `complex` o `all`), skill |
+| Analyst | yfinance, `save_python_file`, `run_python`, `run_node`, `read_document`, MCP (`scope` `complex` o `all`), skill — **niente** `deliver_file` |
+| Writer | `save_text_file`, `save_python_file`, `run_python`, `run_node`, `deliver_file`, `read_document`, skill |
+| Critic | skill (niente codice né MCP) |
 
 L'Analyst non può consegnare file per scelta: prepara il contenuto, il Writer produce e consegna il risultato.
 
@@ -75,15 +78,23 @@ L'Analyst non può consegnare file per scelta: prepara il contenuto, il Writer p
   `scheduler.timezone`, ricalcolate a ogni richiesta (`dated` in [`agents.py`](../../src/picobot/agents.py)). Così "le notizie di oggi" cercano davvero oggi e non
   intorno alla data di addestramento del modello; Coder e Analyst non eseguono codice per sapere che giorno è.
 - **Ricerca web a cascata** ([`tools/websearch.py`](../../src/picobot/tools/websearch.py)). Web e Researcher
-  interrogano un motore alla volta e passano al successivo solo se quello prima non trova nulla: per il web
-  DuckDuckGo, Keenable (`KeenableTools` di Agno), Yahoo, Startpage, Mojeek; per le notizie DuckDuckGo, Bing, Yahoo.
-  Se nessuno trova nulla l'agente riceve un messaggio, non un errore. La regione dei risultati è `web.region`
-  (solo per i motori DDGS). Quell'ordine è solo quello di partenza: prima di ogni ricerca i motori si riordinano per
-  tasso di successo nelle ultime 24 ore (un tentativo riuscito è uno che ha restituito risultati), così un motore
-  che fallisce di continuo scende in fondo invece di costare un timeout a ogni domanda. Un motore senza tentativi
-  nella finestra vale 1.0, quindi dopo un giorno uno caduto viene riprovato. I tentativi restano 7 giorni nella
-  tabella `picobot_search_log` di `picobot.db`; per vedere chi risponde:
-  `SELECT engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY engine`.
+  interrogano un motore alla volta e passano al successivo solo se quello prima non trova nulla:
+  - per il web (`web_search`): **Brave Search API** (endpoint LLM Context `/res/v1/llm/context`, attivo solo con
+    `BRAVE_API_KEY`, che restituisce estratti di pagina fino a `web.brave_max_tokens` token e la data di pubblicazione
+    da `sources`), poi DuckDuckGo, Keenable (`KeenableTools` di Agno), Yahoo, Startpage, Mojeek;
+  - per le notizie (`search_news`): **Brave News API** (`/res/v1/news/search`, attivo solo con `BRAVE_API_KEY`), poi
+    DuckDuckGo, Bing, Yahoo.
+  Se nessuno trova nulla l'agente riceve un messaggio, non un errore. La regione dei risultati è `web.region` (usata
+  dai motori DDGS e tradotta nei codici ISO `country`/`search_lang` di Brave, con conversione di `uk-en` in `GB` e
+  `wt-wt` in `ALL`).
+  L'ordine sopra è solo quello di partenza: prima di ogni ricerca i motori si riordinano per tasso di successo nelle
+  ultime 24 ore (separatamente per categoria `text` e `news`), così un motore in errore o fuori quota scende in fondo
+  invece di rallentare ogni domanda; se il piano Brave non include News (`HTTP 400 OPTION_NOT_IN_PLAN`), Brave scende
+  in coda solo per `news` e resta primo su `web_search`. Una risposta `200 OK` di Brave con zero match per una query
+  specifica ripiega comunque sul motore successivo, ma non penalizza Brave nelle statistiche. Un motore senza tentativi
+  nella finestra vale `1.0`, quindi dopo 24 ore uno caduto viene riprovato. I tentativi restano 7 giorni nella tabella
+  `picobot_search_log` di `picobot.db`; per vedere chi risponde:
+  `SELECT category, engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY category, engine`.
 - **Ticker Yahoo.** Finance e Analyst hanno nelle istruzioni i simboli dei principali indici (FTSE MIB =
   `FTSEMIB.MI`, S&P 500 = `^GSPC`, DAX = `^GDAXI`…), i suffissi di borsa (`.MI`, `.DE`, `.PA`, `.L`, `.AS`) e la
   regola di non provare simboli a caso quando uno non viene trovato.
@@ -96,7 +107,8 @@ Il prompt del router ([`prompts.py`](../../src/picobot/prompts.py)) sceglie semp
 |---|---|
 | Conversazione, spiegazioni, domande generali | Risponde il router |
 | Quotazioni, dati di mercato, ricerche web, piccoli programmi Python, file di testo semplici | SimpleTeam |
-| Documenti Word/PowerPoint/Excel/PDF, compiti coperti da una skill, ricerca + analisi + report in più passi | ComplexTeam |
+| Consultazioni e azioni rapide sui servizi MCP collegati (domotica, knowledge base, documentazione) | SimpleTeam (`Integrations`) |
+| Documenti Word/PowerPoint/Excel/PDF, compiti coperti da una skill, ricerca + analisi + report in più passi (anche usando MCP) | ComplexTeam |
 | Documento caricato senza istruzioni o con richiesta di riassunto | `summarize_document` |
 | Documento caricato con un'altra richiesta (es. "fammi una presentazione da questo PDF") | ComplexTeam (`read_document`) |
 | Scelta esplicita dell'utente ("usa il ComplexTeam…") | La strada richiesta |
@@ -122,10 +134,8 @@ L'estrazione del testo è deterministica (nessun LLM). I PDF scansionati senza l
 
 1. Il canale costruisce un `RunCtx` ([`context.py`](../../src/picobot/context.py)): utente, canale, callback di
    conferma, eventuale documento caricato. Viaggia in un `ContextVar`, così i tool lo leggono senza dipendere da Agno.
-2. `PicoBotService.ask()` aggiorna le skill (ricarica a caldo), poi esegue il router o il team richiesto.
-3. I tool di codice (`run_python`, `run_node`, `run_skill_script`) passano da un unico cancello: `allow_code`,
-   approvazione (`pre_approved` oppure la callback di conferma, chiamata una volta alla prima esecuzione e salvata
-   in `RunCtx.code_approval`), `CODE_MAX_RUNS`; `deliver_file` aggiunge i file validati a `RunCtx.outputs`.
+2. `PicoBotService.ask()` aggiorna le skill e sincronizza sul posto eventuali cambi di stato dei server MCP (`apply_mcp`), poi esegue il router o il team richiesto.
+3. I tool di codice (`run_python`, `run_node`, `run_skill_script`) passano da un unico cancello (`allow_code`, approvazione una volta per richiesta in `RunCtx.code_approval`, `CODE_MAX_RUNS`); i tool MCP passano da `mcp_guard`, che chiede conferma una volta per tool per richiesta (`RunCtx.mcp_approvals`) quando il tool è annotato come distruttivo o di scrittura; `deliver_file` aggiunge i file validati a `RunCtx.outputs`.
 4. Il canale invia il testo e i file consegnati (Telegram: documenti; CLI: percorsi; API: id di download).
 
 ## Dati
@@ -152,11 +162,11 @@ L'estrazione del testo è deterministica (nessun LLM). I PDF scansionati senza l
 | `prompts.py` | Tutte le istruzioni degli agenti (solo testo) |
 | `storage.py` | DB SQLite, memory manager, LearningMachine (profilo + entità) |
 | `skills.py`, `skills_cli.py` | Registro delle skill con ricarica a caldo; CLI di amministrazione e installazione (anche da chat) |
-| `mcp_loader.py` | Connessioni MCP |
+| `mcp_registry.py`, `mcp_loader.py` | Registro e supervisore MCP (connect, health check, retry con backoff, `/mcp_reload`); wrapper legacy |
 | `scheduler.py` | Task cron (APScheduler + SQLite) |
 | `documents.py`, `workflows/doc_summary.py` | Estrazione del testo e workflow dei riassunti |
 | `web.py` | Download di pagine e file con i controlli anti rete locale (`/riassumi <link>`, `/skill_add`) |
 | `trace.py`, `stt.py` | Traccia delle richieste (`/trace`); client del servizio di trascrizione |
-| `tools/sandbox.py`, `tools/files.py`, `tools/documents.py` | Esecuzione codice, consegna file, tool sui documenti |
+| `tools/sandbox.py`, `tools/mcp_guard.py`, `tools/files.py`, `tools/documents.py` | Esecuzione codice, conferma e controllo guasti MCP, consegna file, tool sui documenti |
 | `tools/websearch.py`, `tools/schedule.py` | Ricerca web a cascata, motori ordinati per affidabilità; task programmati chiesti a parole |
 | `channels/telegram.py`, `cli.py`, `api.py`, `common.py` | Canali e funzioni condivise |

@@ -34,7 +34,7 @@ chiamata di rete verso i provider dei modelli.
 | `test_sandbox_node.py` | Esecuzione Node, ambiente ripulito, tetto di esecuzioni |
 | `test_skills.py`, `test_skills_cli.py` | Registro delle skill e CLI di amministrazione |
 | `test_skill_chat.py` | Installazione e rimozione delle skill da chat: sorgenti, conferma, log |
-| `test_mcp.py` (+ `mcp_probe_server.py`) | Caricamento MCP |
+| `test_mcp.py`, `test_mcp_registry.py` (+ `mcp_probe_server.py`) | Registry e supervisore MCP, `Integrations`, catalogo, conferme `mcp_guard`, `/mcp` e `/mcp_reload` |
 | `test_e2e_office.py` | End to end: documento → router → ComplexTeam → file |
 | `test_docker_static.py` | Controlli statici su Dockerfile e compose |
 | `test_context_config.py` | Impostazioni |

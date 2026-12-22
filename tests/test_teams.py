@@ -213,7 +213,8 @@ def test_complex_roles(s):
         & names(m["Critic"])
     )
     assert not ({"run_python", "run_node", "deliver_file"} & names(m["Researcher"]))
-    assert all(probe in x.tools for x in ct.members) and ct.skills is not None
+    assert all(probe in m[k].tools for k in ("Researcher", "Analyst"))
+    assert all(probe not in m[k].tools for k in ("Writer", "Critic")) and ct.skills is not None
     assert (
         ct.db is not None and ct.learning is not None
     )  # leader: profilo ed entita' in sola lettura

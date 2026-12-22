@@ -56,11 +56,13 @@ def test_all_complexteam_members_call_shared_mcp(tmp_path):
         assert len(tools) == 1
         try:
             ct = build_complex_team(s, SkillRegistry(s), mcp_tools=tools)
+            by_name = {m.name: m for m in ct.members}
+            assert all(tools[0] not in by_name[k].tools for k in ("Writer", "Critic"))
             results = {}
-            for member in ct.members:
+            for name in ("Researcher", "Analyst"):
                 fake_llm.LOG.clear()
-                await member.arun("somma 2 e 3")
-                results[member.name] = [
+                await by_name[name].arun("somma 2 e 3")
+                results[name] = [
                     m["content"]
                     for b in fake_llm.LOG
                     for m in b["messages"]
@@ -71,7 +73,7 @@ def test_all_complexteam_members_call_shared_mcp(tmp_path):
             await close_mcp_tools(tools)
 
     results = asyncio.run(go())
-    assert set(results) == {"Researcher", "Analyst", "Writer", "Critic"}
+    assert set(results) == {"Researcher", "Analyst"}
     assert all(any("5" in str(r) for r in res) for res in results.values()), results
 
 

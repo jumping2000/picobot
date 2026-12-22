@@ -10,14 +10,24 @@ from agno.tools.yfinance import YFinanceTools
 from . import prompts
 from .config import Settings
 from .logs import log_tool_call
+from .mcp_registry import McpRegistry
 from .models import make_model
 from .skills import SkillRegistry
 from .storage import make_learning_view
 from .tools.documents import make_read_tools
 from .tools.email import make_email_tools
 from .tools.files import make_file_tools, make_text_tools
+from .tools.mcp_guard import make_mcp_guard
 from .tools.sandbox import make_code_tools, make_node_tools, make_skill_script_tools
 from .tools.websearch import make_web_tools
+
+SIMPLE_BASE_ROLE = (
+    "Compiti rapidi ed economici: quotazioni e dati di mercato, ricerche web, piccoli programmi Python, file di testo."
+)
+COMPLEX_BASE_ROLE = (
+    "Task complessi multi-step (ricerca approfondita + analisi + report) e creazione di documenti "
+    "Word/PowerPoint/Excel con le skill installate. Costoso: usalo solo se necessario."
+)
 
 
 def _yf() -> YFinanceTools:
@@ -52,6 +62,36 @@ def _view(s: Settings, db) -> dict:
     return {"db": db, "learning": make_learning_view(s, db), "add_learnings_to_context": True} if db is not None else {}
 
 
+def coerce_mcp(s: Settings, mcp: McpRegistry | list | None = None, mcp_tools: list | None = None) -> McpRegistry | None:
+    """Accetta sia un `McpRegistry` sia una lista di tool (`mcp_tools`, usata nei test)."""
+    source = mcp if mcp is not None else mcp_tools
+    if source is None:
+        return None
+    if isinstance(source, McpRegistry):
+        return source
+    return McpRegistry.from_tools(s, list(source))
+
+
+def integrations_role(catalog: list[tuple[str, str]]) -> str:
+    if not catalog:
+        return "Servizi esterni MCP (nessun servizio connesso al momento)."
+    return "Usa i servizi esterni collegati (MCP): " + prompts.format_mcp_catalog(catalog) + "."
+
+
+def simple_team_role(catalog: list[tuple[str, str]]) -> str:
+    if not catalog:
+        return SIMPLE_BASE_ROLE
+    names = ", ".join(n for n, _ in catalog)
+    return f"{SIMPLE_BASE_ROLE[:-1]}, servizi esterni MCP ({names})."
+
+
+def complex_team_role(catalog: list[tuple[str, str]]) -> str:
+    if not catalog:
+        return COMPLEX_BASE_ROLE
+    names = ", ".join(n for n, _ in catalog)
+    return f"{COMPLEX_BASE_ROLE} Dispone anche dei servizi MCP ({names})."
+
+
 def build_finance(s: Settings, db=None) -> Agent:
     return Agent(
         name="Finance",
@@ -83,47 +123,86 @@ def build_coder(s: Settings, mailbox=None, record_mail=None) -> Agent:
     )
 
 
-def build_simple_team(s: Settings, db=None, mailbox=None, record_mail=None) -> Team:
-    """Compiti rapidi sul modello economico: ricerche, quotazioni, piccoli programmi e file di testo."""
-    return Team(
-        name="SimpleTeam",
-        role="Compiti rapidi ed economici: quotazioni e dati di mercato, ricerche web, piccoli programmi Python, file di testo.",
-        mode=TeamMode.coordinate, model=make_model(s),
-        members=[build_web(s), build_finance(s, db), build_coder(s, mailbox, record_mail)],
-        instructions=dated(s, [prompts.SIMPLE_LEADER]), tool_hooks=[log_tool_call], **_view(s, db),
+def build_integrations(s: Settings, reg: McpRegistry, db=None) -> Agent:
+    cat = reg.catalog("simple")
+    return Agent(
+        name="Integrations",
+        role=integrations_role(cat),
+        model=make_model(s),
+        tools=reg.tools_for("simple"),
+        instructions=dated(s, [prompts.INTEGRATIONS]),
+        tool_hooks=[log_tool_call, make_mcp_guard(reg, scope="simple")],
+        **_view(s, db),
     )
 
 
-def build_complex_team(s: Settings, registry: SkillRegistry | None = None, mcp_tools: list | None = None,
-                       db=None, mailbox=None, record_mail=None) -> Team:
-    """Leader + Researcher, Analyst, Writer, (Critic), tutti sul modello forte, con skill e MCP.
-    L'Analyst ragiona e calcola (anche con codice) ma non consegna; il Writer produce e consegna il risultato."""
+def build_simple_team(s: Settings, db=None, mailbox=None, record_mail=None,
+                      mcp: McpRegistry | list | None = None, *, mcp_tools: list | None = None) -> Team:
+    """Compiti rapidi sul modello economico: ricerche, quotazioni, piccoli programmi, file di testo e servizi MCP."""
+    reg = coerce_mcp(s, mcp, mcp_tools)
+    members = [build_web(s), build_finance(s, db), build_coder(s, mailbox, record_mail)]
+    cat = reg.catalog("simple") if reg is not None else []
+    if reg is not None and reg.has_configured("simple"):
+        members.append(build_integrations(s, reg, db))
+    return Team(
+        name="SimpleTeam",
+        role=simple_team_role(cat),
+        mode=TeamMode.coordinate, model=make_model(s),
+        members=members,
+        instructions=dated(s, prompts.simple_leader_instructions(cat)),
+        tool_hooks=[log_tool_call], **_view(s, db),
+    )
+
+
+def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
+                       mcp: McpRegistry | list | None = None,
+                       db=None, mailbox=None, record_mail=None, *,
+                       mcp_tools: list | None = None) -> Team:
+    """Leader + Researcher, Analyst, Writer, (Critic), tutti sul modello forte, con skill.
+    I tool MCP (scope `complex` o `all`) vanno solo a Researcher e Analyst, mai a Writer o Critic."""
     strong = lambda: make_model(s, strong=True)  # noqa: E731
+    reg = coerce_mcp(s, mcp, mcp_tools)
     # `is not None`, mai un test di verita': un catalogo vuoto va collegato comunque (skill aggiunte dopo l'avvio)
     skills = registry.skills if registry is not None and registry.skills is not None else None
-    mcp = list(mcp_tools or [])
+    mcp_list = reg.tools_for("complex") if reg is not None else []
+    cat = reg.catalog("complex") if reg is not None else []
+    mcp_hooks = [log_tool_call, make_mcp_guard(reg, scope="complex")] if reg is not None else [log_tool_call]
     read = make_read_tools(s)
     scripts = make_skill_script_tools(s, registry) if skills is not None else []   # script delle skill nel sandbox
-    members = [
-        Agent(name="Researcher", role="Ricerca web approfondita con fonti.", model=strong(),
-              tools=[*make_web_tools(s), *mcp], skills=skills, instructions=dated(s, [prompts.RESEARCHER]), tool_hooks=[log_tool_call]),
-        Agent(name="Analyst", role="Ragiona, analizza e calcola (dati di mercato, codice, grafici); passa il materiale al Writer.",
-              model=strong(), tools=[_yf(), *make_code_tools(s), *make_node_tools(s), *scripts, *read, *mcp],
-              skills=skills, instructions=dated(s, [prompts.ANALYST]), tool_hooks=[log_tool_call]),
-        Agent(name="Writer", role="Scrive, formatta e produce il risultato finale (testo, Word, PowerPoint, Excel) e lo consegna.",
-              model=strong(),
-              tools=[*make_text_tools(s), *make_code_tools(s), *make_node_tools(s), *scripts, *make_file_tools(s),
-                     *_mail(s, mailbox, record_mail), *read, *mcp],
-              skills=skills, instructions=dated(s, [prompts.WRITER]), tool_hooks=[log_tool_call]),
-    ]
+
+    researcher_base = [*make_web_tools(s)]
+    analyst_base = [_yf(), *make_code_tools(s), *make_node_tools(s), *scripts, *read]
+
+    researcher = Agent(
+        name="Researcher", role="Ricerca web approfondita con fonti.", model=strong(),
+        tools=[*researcher_base, *mcp_list], skills=skills,
+        instructions=dated(s, [prompts.RESEARCHER]), tool_hooks=mcp_hooks,
+    )
+    researcher._picobot_base_tools = researcher_base  # type: ignore[attr-defined]
+
+    analyst = Agent(
+        name="Analyst", role="Ragiona, analizza e calcola (dati di mercato, codice, grafici); passa il materiale al Writer.",
+        model=strong(), tools=[*analyst_base, *mcp_list],
+        skills=skills, instructions=dated(s, [prompts.ANALYST]), tool_hooks=mcp_hooks,
+    )
+    analyst._picobot_base_tools = analyst_base  # type: ignore[attr-defined]
+
+    writer = Agent(
+        name="Writer", role="Scrive, formatta e produce il risultato finale (testo, Word, PowerPoint, Excel) e lo consegna.",
+        model=strong(),
+        tools=[*make_text_tools(s), *make_code_tools(s), *make_node_tools(s), *scripts, *make_file_tools(s),
+               *_mail(s, mailbox, record_mail), *read],
+        skills=skills, instructions=dated(s, [prompts.WRITER]), tool_hooks=[log_tool_call],
+    )
+    members = [researcher, analyst, writer]
     if s.enable_critic:
         members.append(Agent(name="Critic", role="Revisiona la bozza: allucinazioni e dati senza fonte.",
-                             model=strong(), tools=[*mcp], skills=skills, instructions=dated(s, [prompts.CRITIC]),
+                             model=strong(), tools=[], skills=skills, instructions=dated(s, [prompts.CRITIC]),
                              tool_hooks=[log_tool_call]))
     return Team(
         name="ComplexTeam",
-        role=("Task complessi multi-step (ricerca approfondita + analisi + report) e creazione di documenti "
-              "Word/PowerPoint/Excel con le skill installate. Costoso: usalo solo se necessario."),
+        role=complex_team_role(cat),
         mode=TeamMode.coordinate, model=strong(), members=members, skills=skills,
-        instructions=dated(s, [prompts.COMPLEX_LEADER]), tool_hooks=[log_tool_call], **_view(s, db),
+        instructions=dated(s, prompts.complex_leader_instructions(cat)),
+        tool_hooks=[log_tool_call], **_view(s, db),
     )

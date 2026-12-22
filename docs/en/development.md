@@ -34,7 +34,7 @@ model providers.
 | `test_sandbox_node.py` | Node execution, clean env, run cap |
 | `test_skills.py`, `test_skills_cli.py` | Skill registry and admin CLI |
 | `test_skill_chat.py` | Skill install and removal from chat: sources, confirmation, log |
-| `test_mcp.py` (+ `mcp_probe_server.py`) | MCP loading |
+| `test_mcp.py`, `test_mcp_registry.py` (+ `mcp_probe_server.py`) | MCP registry and supervisor, `Integrations`, catalog, `mcp_guard` confirmations, `/mcp` and `/mcp_reload` |
 | `test_e2e_office.py` | End to end: document → router → ComplexTeam → file |
 | `test_docker_static.py` | Static checks on Dockerfile and compose |
 | `test_context_config.py` | Settings |

@@ -34,6 +34,15 @@ SIMPLE_LEADER = (
     "del membro in breve, senza aggiungere dati."
 )
 
+INTEGRATIONS = (
+    "Operi sui servizi esterni collegati tramite i tuoi tool MCP. "
+    "Segui le istruzioni specifiche di ciascun servizio `[MCP '...']` presenti nel contesto. "
+    "Usa sempre i tool del servizio pertinente per leggere dati o eseguire azioni: non inventare mai stati di "
+    "dispositivi, valori di sensori o contenuti non restituiti dai tool. "
+    "Se un'azione viene rifiutata dall'utente o dal canale, non riprovarla e riferiscilo chiaramente. "
+    "Se il servizio restituisce un errore o non trova nulla, riportalo in modo breve senza tirare a indovinare."
+)
+
 TICKERS = (
     " Ticker Yahoo. Indici: FTSE MIB=FTSEMIB.MI, S&P 500=^GSPC, Nasdaq 100=^NDX, Dow Jones=^DJI, DAX=^GDAXI, "
     "CAC 40=^FCHI, Euro Stoxx 50=^STOXX50E, FTSE 100=^FTSE, Nikkei=^N225, VIX=^VIX. "
@@ -76,11 +85,15 @@ SKILL_USE = (
     "list_skills(query) elenca quelle installate. Non esegui codice e non consegni file: lo fa il Writer."
 )
 
-RESEARCHER = ("Cerchi sul web informazioni aggiornate. Valida le fonti, elimina duplicati, restituisci fatti con URL."
-              + SKILL_USE)
+RESEARCHER = (
+    "Cerchi informazioni aggiornate sul web e, se presenti tra i tuoi tool, nei servizi MCP collegati "
+    "(seguendo le relative istruzioni). Valida le fonti, elimina duplicati, restituisci fatti con URL o fonte."
+    + SKILL_USE
+)
 
 ANALYST = (
-    "Ragioni, analizzi e calcoli (yfinance per i dati di mercato, run_python o run_node per calcoli e grafici). "
+    "Ragioni, analizzi e calcoli (yfinance per i dati di mercato, tool MCP collegati se pertinenti, run_python o "
+    "run_node per calcoli e grafici). "
     "Mostra il risultato e come l'hai ottenuto. Non inventare numeri: se il task chiede di eseguire o calcolare, "
     "chiama run_python o run_node e non scrivere mai l'output di un programma che non hai eseguito. "
     "Data e ora correnti sono gia' nel contesto: non eseguire codice per ottenerle. "
@@ -115,11 +128,68 @@ CRITIC = (
 )
 
 
-def router_instructions(names: list[str], max_hint: int) -> list[str]:
-    """Istruzioni del router + elenco nomi skill (solo nomi, e solo se pochi: il costo resta basso)."""
+def format_mcp_catalog(catalog: list[tuple[str, str]]) -> str:
+    """Formatta `[(nome, descrizione), ...]` senza ripetere il nome se coincide con la descrizione."""
+    parts = []
+    for name, desc in catalog:
+        d = (desc or "").strip()
+        parts.append(f"{name} ({d})" if d and d.lower() != name.lower() else name)
+    return "; ".join(parts)
+
+
+def router_instructions(
+    names: list[str],
+    max_hint: int,
+    mcp_simple: list[tuple[str, str]] | None = None,
+    mcp_complex: list[tuple[str, str]] | None = None,
+) -> list[str]:
+    """Istruzioni del router + elenco nomi skill + catalogo dei servizi MCP attualmente connessi."""
+    out = [ROUTER]
     if 1 <= len(names) <= max_hint:
-        return [ROUTER, "Skill nel ComplexTeam: " + ", ".join(names) + "."]
-    return [ROUTER]
+        out.append("Skill nel ComplexTeam: " + ", ".join(names) + ".")
+    simple_cat = list(mcp_simple or [])
+    complex_cat = list(mcp_complex or [])
+    seen: dict[str, str] = {}
+    for n, d in [*simple_cat, *complex_cat]:
+        seen.setdefault(n, d)
+    if seen:
+        all_cat = list(seen.items())
+        if simple_cat and complex_cat:
+            route = (
+                "delega a SimpleTeam per consultazioni, domande e azioni rapide, oppure a ComplexTeam se servono "
+                "analisi multi-step o documenti/report."
+            )
+        elif simple_cat:
+            route = "delega a SimpleTeam."
+        else:
+            route = "delega a ComplexTeam."
+        out.append(
+            "Servizi esterni collegati (MCP): " + format_mcp_catalog(all_cat) + ".\n"
+            "Quando la richiesta riguarda uno di questi servizi, NON rispondere a memoria e NON dire che non hai "
+            "accesso: " + route
+        )
+    return out
+
+
+def simple_leader_instructions(mcp_catalog: list[tuple[str, str]] | None = None) -> list[str]:
+    if not mcp_catalog:
+        return [SIMPLE_LEADER]
+    return [
+        SIMPLE_LEADER,
+        "Hai anche il membro Integrations, collegato ai servizi MCP: " + format_mcp_catalog(mcp_catalog) + ". "
+        "Delega a Integrations ogni richiesta che riguarda questi servizi.",
+    ]
+
+
+def complex_leader_instructions(mcp_catalog: list[tuple[str, str]] | None = None) -> list[str]:
+    if not mcp_catalog:
+        return [COMPLEX_LEADER]
+    return [
+        COMPLEX_LEADER,
+        "Researcher e Analyst dispongono anche dei servizi MCP collegati: " + format_mcp_catalog(mcp_catalog) + ". "
+        "Quando il task richiede dati o strumenti di questi servizi, indica nel task del membro di usarli.",
+    ]
+
 
 MEMORY_CAPTURE = (
     "Salva solo fatti duraturi sull'utente: preferenze, obiettivi, contesto professionale, abitudini. "

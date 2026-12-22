@@ -37,6 +37,7 @@ class RunCtx:
     outputs: list[OutputFile] = field(default_factory=list)   # file consegnati da deliver_file
     runs: int = 0                      # esecuzioni di codice approvate in questa richiesta
     code_approval: bool | None = None  # risposta a confirm (None = non ancora chiesta): vale per tutta la richiesta
+    mcp_approvals: dict[str, bool] = field(default_factory=dict)   # conferma per singolo tool MCP nella richiesta
     document: Path | None = None       # documento caricato in questa richiesta (Telegram, CLI)
     document_name: str = ""
     target: str = ""                   # dove consegnare gli esiti degli schedule (chat Telegram); vuoto = user_id
@@ -46,6 +47,11 @@ class RunCtx:
     @property
     def can_run_code(self) -> bool:
         return self.confirm is not None or self.pre_approved
+
+    @property
+    def can_confirm_mcp(self) -> bool:
+        """Azioni MCP da confermare: solo canali interattivi (ctx.ask) o API con approve_code=true (mai email/schedule)."""
+        return self.ask is not None or (self.channel == "api" and self.pre_approved)
 
 
 _current: ContextVar[RunCtx | None] = ContextVar("picobot_run_ctx", default=None)

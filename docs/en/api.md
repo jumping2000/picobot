@@ -24,7 +24,8 @@ and files: use your Telegram ID to share them with Telegram. Missing or invalid 
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.8.0"}` — no auth |
+| `GET` | `/health` | `{"status": "ok", "version": "0.10.0", "mcp": {"configured": 2, "connected": 2}}` — no auth |
+| `GET` | `/v1/mcp` | Detailed status of MCP servers (no URLs or secrets) |
 | `POST` | `/v1/chat` | Send a message |
 | `GET` | `/v1/files/{id}` | Download a delivered file (24 h) |
 | `POST` | `/v1/summarize` | Summarize an uploaded document or a web page (form) |
@@ -42,7 +43,7 @@ Request:
 |---|---|---|---|
 | `message` | string | — | 1–8,000 characters |
 | `session_id` | string | random | `[A-Za-z0-9_-]`, max 80. Reuse it to continue a conversation |
-| `approve_code` | bool | `false` | Pre-approves code execution for **this request** |
+| `approve_code` | bool | `false` | Pre-approves code execution and MCP actions requiring confirmation for **this request** |
 | `target` | `auto` \| `simple` \| `complex` | `auto` | `auto` = router decides |
 
 Response:
@@ -56,8 +57,9 @@ Response:
 ```
 
 > [!IMPORTANT]
-> The API has no interactive confirmation. Without `"approve_code": true` the agents cannot run code, so they
-> cannot generate Office files. With it, up to `CODE_MAX_RUNS` executions are approved without review.
+> The API has no interactive confirmation. Without `"approve_code": true` the agents cannot run code (so they cannot
+> generate Office files) and cannot run MCP tools that require confirmation. With it, up to `CODE_MAX_RUNS` code
+> executions and confirmable MCP actions are approved for that request.
 
 Requests on the same `session_id` are serialized.
 
@@ -79,6 +81,33 @@ Form (multipart with `file`, or plain with `url`):
 
 Response: `{"summary": "...", "session_id": "..."}`. Always direct (no router). A page that cannot be
 downloaded or has no readable article gives `422` with the reason.
+
+### `GET /v1/mcp`
+
+Returns numeric counts and the status of each configured MCP server (never exposing URLs, commands, headers, or
+environment values):
+
+```json
+{
+  "mcp": {"configured": 2, "connected": 2},
+  "servers": [
+    {
+      "name": "home-assistant",
+      "status": "connected",
+      "scope": "all",
+      "tools": ["ha_get_overview", "ha_search", "ha_call_write_tool"],
+      "tools_count": 3,
+      "confirm_tools": ["ha_call_write_tool"],
+      "description": "Smart home",
+      "schema_chars": 18420,
+      "instructions_chars": 2000,
+      "last_error": "",
+      "down_since": null,
+      "next_retry_at": null
+    }
+  ]
+}
+```
 
 ### `GET /v1/memory`
 

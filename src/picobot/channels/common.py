@@ -3,11 +3,15 @@ import asyncio
 import errno
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from .. import skills_cli
 from ..config import Settings
+from ..mcp_registry import ReloadResult, ServerStatus
 from ..scheduler import format_schedules  # noqa: F401  (re-export per i canali)
 from ..skills import SkillInfo
 from ..trace import format_trace, last_trace
@@ -16,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 SKILL_ADMIN_ONLY = "Solo un amministratore può installare o rimuovere skill."
 SKILL_ADMIN_OFF = SKILL_ADMIN_ONLY + " Comandi disattivati: imposta ADMIN_USER_IDS in .env."
+MCP_ADMIN_ONLY = "Solo un amministratore può consultare o ricaricare i server MCP."
+MCP_ADMIN_OFF = MCP_ADMIN_ONLY + " Comandi disattivati: imposta ADMIN_USER_IDS in .env."
 SKILL_DIR_READONLY = ("Non posso scrivere nella cartella delle skill. Sull'host: sudo chown -R 1000 skills e, "
                       "se serve, togli :ro dal mount di ./skills nel compose.")
 _READONLY_ERRNOS = {errno.EACCES, errno.EPERM, errno.EROFS}
@@ -68,10 +74,11 @@ HELP = (
     "/skills - skill installate\n"
     "/skill_add <link> | /skill_remove <nome> - installa o rimuove una skill "
     "(solo amministratori; o allega uno .zip con didascalia /skill_add)\n"
+    "/mcp | /mcp_reload - stato dei server MCP o rilettura di mcp_config.json (solo amministratori)\n"
     "/trace - percorso dell'ultima richiesta (se TRACE_ENABLED=true)\n"
     "/selftest - prova codice, bottone di conferma e consegna file (solo amministratori)\n"
     "/help - questo messaggio\n\n"
-    "Il codice Python viene eseguito solo dopo la tua conferma."
+    "Il codice Python e le azioni MCP che modificano stato o dati vengono eseguiti solo dopo la tua conferma."
 )
 
 
@@ -187,3 +194,65 @@ def code_approval_note(s) -> str:
     """Nota delle conferme di codice (Telegram, CLI): una risposta vale per tutta la richiesta."""
     return (f"La conferma vale per tutte le esecuzioni di questa richiesta (max {s.code_max_runs}); "
             "un rifiuto le blocca tutte.")
+
+
+def format_mcp_status(items: list[ServerStatus], timezone: str = "Europe/Rome") -> str:
+    """Testo di /mcp: stato sintetico dei server MCP (mai URL o segreti)."""
+    if not items:
+        return "Nessun server MCP configurato."
+    tz = ZoneInfo(timezone)
+    now = time.time()
+    lines: list[str] = []
+    for st in items:
+        if st.status == "connected":
+            conf = f" · conferma {len(st.confirm_tools)} tool" if st.confirm_tools else ""
+            lines.append(f"✅ {st.name} — {len(st.tools)} tool · scope {st.scope}{conf}")
+        elif st.status == "down":
+            if st.down_since is not None:
+                mins = max(0, int((now - st.down_since) // 60))
+                down = f"giù da {mins} min" if mins >= 1 else "giù da <1 min"
+            else:
+                down = "giù"
+            retry = ""
+            if st.next_retry_at is not None:
+                dt = datetime.fromtimestamp(st.next_retry_at, tz)
+                retry = f" · prossimo tentativo {dt:%H:%M}"
+            err = f" · {st.last_error}" if st.last_error else ""
+            lines.append(f"❌ {st.name} — {down}{retry}{err}")
+        elif st.status == "disabled":
+            lines.append(f"⏸ {st.name} — disabilitato")
+        elif st.status == "collision":
+            lines.append(f"⚠️ {st.name} — {st.last_error or 'collisione di nomi tool'}")
+        else:  # invalid
+            lines.append(f"⚠️ {st.name} — config non valida: {st.last_error}")
+    return "\n".join(lines)
+
+
+def format_mcp_reload(res: ReloadResult, items: list[ServerStatus], timezone: str = "Europe/Rome") -> str:
+    def _fmt(xs: list[str]) -> str:
+        return f"{len(xs)} ({', '.join(xs)})" if xs else "0"
+
+    head = (
+        f"MCP ricaricati: +{_fmt(res.added)} aggiunti, −{_fmt(res.removed)} rimossi, "
+        f"↻{_fmt(res.changed)} cambiati, ={len(res.unchanged)} invariati."
+    )
+    if res.deferred_closes:
+        head += f"\n({res.deferred_closes} chiusura/e rimandata/e a fine richiesta in corso.)"
+    return head + "\n\n" + format_mcp_status(items, timezone)
+
+
+async def mcp_reload_flow(service, *, user: str, channel: str) -> str:
+    """Rilegge mcp_config.json da chat (solo admin su Telegram). Ritorna sempre il testo, non solleva."""
+    try:
+        res = await service.mcp_reload()
+        text = format_mcp_reload(res, service.mcp_status(), service.s.timezone)
+        outcome = f"+{len(res.added)} -{len(res.removed)} ~{len(res.changed)} ={len(res.unchanged)}"
+    except ValueError as e:
+        text = str(e)
+        outcome = f"errore: {text}"
+    except Exception:  # noqa: BLE001
+        logger.exception("Ricaricamento MCP fallito")
+        text = "Ricaricamento MCP fallito."
+        outcome = "errore interno"
+    logger.info("mcp_reload utente=%s canale=%s esito=%s", _log_safe(str(user)), channel, _log_outcome(outcome))
+    return text

@@ -45,11 +45,12 @@ in lowercase, as in the tables.
 | `LLM_STRONG_MODEL_ID` | *(empty)* | Strong model, ComplexTeam only. Empty = `LLM_MODEL_ID` |
 | `TELEGRAM_BOT_TOKEN` | — | Bot token. Empty = Telegram disabled |
 | `TELEGRAM_ALLOWED_USER_IDS` | — | Comma-separated numeric IDs. Empty = **nobody** (the bot refuses to start) |
-| `ADMIN_USER_IDS` | — | Comma-separated numeric ids allowed to install/remove skills from chat (`/skill_add`, `/skill_remove`). Empty = commands off for everyone; `ALLOW_ALL_USERS=true` alone makes nobody an admin |
+| `ADMIN_USER_IDS` | — | Comma-separated numeric ids allowed to run admin commands on Telegram (`/skill_add`, `/skill_remove`, `/mcp`, `/mcp_reload`, `/selftest`). Empty = commands off for everyone; `ALLOW_ALL_USERS=true` alone makes nobody an admin |
 | `API_TOKENS` | — | Comma-separated `token:user_id` pairs. Empty = API disabled |
 | `CLI_USER_ID` | `cli` | User ID of the CLI. Set it to your Telegram ID to share memory |
 | `AGENTMAIL_API_KEY` | — | AgentMail API key. Email is enabled only with this key **and** `email.inbox_id` |
 | `EMAIL_ALLOWED_SENDERS` | — | Allowed senders, comma-separated `address[:user_id]` (e.g. `io@pippo.com:123456789`); the address is case-insensitive. Without `:user_id` the user_id is the lowercased address. Empty = **no sender allowed**. An entry without `@` or with an empty trailing `:` stops the startup |
+| `BRAVE_API_KEY` | *(empty)* | [Brave Search API](https://brave.com/search/api/) key. When set, Brave is tried first for both web search (LLM Context endpoint) and news search; without a key it is skipped |
 
 Three variables that PicoBot does not read from `config.yaml` also stay in `.env`:
 
@@ -76,7 +77,14 @@ Each table is a block. The **Variable** column is the equivalent environment var
 |---|---|---|---|
 | `paths.data_dir` | `DATA_DIR` | `/app/data` | Database (`picobot.db`), Telegram state, inbox, outbox. Fixed by the Dockerfile in the container |
 | `paths.workspace_dir` | `WORKSPACE_DIR` | `/app/workspace` | `scripts/` and `outputs/` of the agents. Fixed by the Dockerfile in the container |
-| `paths.mcp_config_path` | `MCP_CONFIG_PATH` | `/app/config/mcp_config.json` | MCP servers |
+| `paths.mcp_config_path` | `MCP_CONFIG_PATH` | `/app/config/mcp_config.json` | MCP servers JSON file — see [mcp.md](mcp.md) |
+
+### `mcp` (MCP servers supervisor)
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `mcp.mcp_health_interval_s` | `MCP_HEALTH_INTERVAL_S` | `60` | Seconds between liveness pings on connected MCP servers and retry checks (minimum 10) |
+| `mcp.mcp_retry_max_s` | `MCP_RETRY_MAX_S` | `600` | Maximum exponential-backoff delay for unreachable MCP servers, in seconds (minimum 60) |
 
 ### `memory` (session, memory and cost)
 
@@ -93,7 +101,8 @@ Each table is a block. The **Variable** column is the equivalent environment var
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `web.region` | `REGION` | `it-it` | Region of web search results (e.g. `us-en`, `uk-en`); it applies to the DDGS engines, not to Keenable |
+| `web.region` | `REGION` | `it-it` | Region of web and news search results (e.g. `it-it`, `us-en`, `gb-en` or `uk-en`, `wt-wt` for worldwide): passed to DDGS engines and mapped to Brave Search `country`/`search_lang` (`uk` → `GB`, `wt-wt` → `ALL`); does not apply to Keenable |
+| `web.brave_max_tokens` | `BRAVE_MAX_TOKENS` | `2048` | Maximum token budget of page excerpts returned by Brave LLM Context per search (`1024`–`32768`) |
 
 ### `code` (generated code)
 

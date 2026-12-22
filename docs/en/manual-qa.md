@@ -1,4 +1,4 @@
-# PicoBot v0.8 — manual acceptance checklist
+# PicoBot v0.10 — manual acceptance checklist
 
 🇬🇧 English · 🇮🇹 [Italiano](../it/manual-qa.md) · ⬅️ [Index](index.md)
 
@@ -14,7 +14,7 @@ translation in brackets.
 | 2 | Telegram: "create a 3-slide PowerPoint presentation about PicoBot" | like 1, an openable `*.pptx` file | |
 | 3 | Telegram: "create an Excel file with 12 months and a total column with a formula" | an openable `*.xlsx` file; the reply warns that formulas are calculated when the file is opened | |
 | 4 | Host: `uv run picobot skills add <folder or zip of a new skill>`, then `/skills` on Telegram; then `uv run picobot skills remove <name>` and `/skills` again | the skill appears and disappears without restarting the container; a relevant request uses it | |
-| 5 | Enable a real server in `config/mcp_config.json` (e.g. filesystem via `npx`), restart, ask the ComplexTeam to use it | the log shows "MCP: server '...' connesso (N tool)" (connected); the reply uses the tool | |
+| 5 | Enable a real server in `config/mcp_config.json` (e.g. Home Assistant or filesystem), run `/mcp_reload` (admin), then `/mcp` and ask a matching question | `/mcp` shows `✅ <name> — N tool`; the request routes to `Integrations` (SimpleTeam) or `Researcher`/`Analyst` (ComplexTeam) and uses the tool | |
 | 6 | A request that produces long code (e.g. an 8-slide pptx report) | the `codice.js` attachment arrives first, then the buttons; "Annulla" (Cancel) -> no file created | |
 | 7 | Host: `uv run picobot skills add skill.zip` with a valid zip; then with a zip containing `../x` | the first one installs; the second is refused, with nothing left in `skills/` | |
 | 8 | API: `POST /v1/chat` with `approve_code: true` asking for a docx; then `GET /v1/files/<id>` with the right token and with another token | download works; with the other token, 404 | |
@@ -50,7 +50,7 @@ translation in brackets.
 | # | Test | Expected | Result |
 |---|---|---|---|
 | 25 | Telegram: "what day is it today?" | correct date and time in the `scheduler.timezone` time zone, without offering to run code | |
-| 26 | Telegram: "today's news about Piazza Affari" | the queries in the log (`primp`) carry today's date, not a past one; one request per engine, in order of reliability (DuckDuckGo first on a fresh database); `SELECT engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY engine` on `picobot.db` lists the attempts | |
+| 26 | Telegram: "today's news about Piazza Affari" | search uses today's date, not a past one; one engine at a time, in order of reliability (Brave first when `BRAVE_API_KEY` is set and the plan includes News, otherwise DuckDuckGo on a fresh database); `SELECT category, engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY category, engine` on `picobot.db` lists the attempts | |
 | 27 | Telegram: "how is the FTSE MIB doing?" | quote from `FTSEMIB.MI` at the first attempt; no yfinance 404 on made-up symbols in the log | |
 
 **Tasks in plain words and trace (v0.7.1)**
@@ -105,3 +105,12 @@ translation in brackets.
 | 53 | Telegram: `/simple esegui un programma che calcola 6x7`, press **Annulla** | the reply ends with `⚠️ Codice non eseguito: conferma negata o scaduta.`; the log has `Click conferma: ... esito=no` | |
 | 54 | Same request, press nothing for 300 s (or set `confirm_timeout_s: 15`) | `⏱ Nessuna risposta entro N s: nessun codice eseguito` arrives; the reply ends with the `⚠️` notice | |
 | 55 | Ask for a document (`/complex fammi un report docx su <company>`) and the model does not deliver the file | the reply ends with `⚠️ Nessun file è stato consegnato in questa richiesta.` | |
+
+**MCP servers, confirmations and reload (v0.10)** — prerequisites: `ADMIN_USER_IDS=<your id>` in `.env`, at least one MCP server configured in `config/mcp_config.json`.
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| 56 | Telegram (admin): `/mcp`; from a non-admin user: `/mcp` | the admin sees the `✅`/`❌`/`⏸` list with no URLs or secrets; the non-admin gets "Solo un amministratore può consultare o ricaricare i server MCP." | |
+| 57 | Read-only question on an MCP service (e.g. "what's the living-room temperature?" or a wiki search) | the router delegates to `SimpleTeam` → `Integrations`, which answers using the MCP tool without asking for confirmation | |
+| 58 | Write/destructive MCP action (annotated `destructiveHint: true` or `readOnlyHint: false`), press **Annulla** and then repeat pressing **Conferma** | the `🔌 <server> vuole eseguire ...` button arrives; with **Annulla** the tool does not run and `⚠️ Azione MCP non eseguita: conferma negata o scaduta.` is appended; with **Conferma** the action runs | |
+| 59 | Stop a remote MCP server, wait ~1 minute, run `/mcp`; start it again, wait or run `/mcp_reload` | `/mcp` flips to `❌` with downtime and next retry, then returns to `✅` without restarting PicoBot | |

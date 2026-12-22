@@ -27,7 +27,10 @@ logger = logging.getLogger(__name__)
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_\-]+$")
-    approve_code: bool = Field(default=False, description="Pre-approva l'esecuzione di codice Python in questa richiesta")
+    approve_code: bool = Field(
+        default=False,
+        description="Pre-approva l'esecuzione di codice generato e le azioni MCP che richiedono conferma in questa richiesta",
+    )
     target: Literal["auto", "simple", "complex"] = Field(
         default="auto", description="auto = decide il router; simple/complex = richiama direttamente quel team")
 
@@ -70,7 +73,31 @@ def create_app(s: Settings, service: PicoBotService) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "version": __version__}
+        counts = service.mcp_counts() if hasattr(service, "mcp_counts") else {"configured": 0, "connected": 0}
+        return {"status": "ok", "version": __version__, "mcp": counts}
+
+    @app.get("/v1/mcp")
+    async def get_mcp(user: User):
+        return {
+            "mcp": service.mcp_counts(),
+            "servers": [
+                {
+                    "name": st.name,
+                    "status": st.status,
+                    "scope": st.scope,
+                    "tools": st.tools,
+                    "tools_count": len(st.tools),
+                    "confirm_tools": st.confirm_tools,
+                    "description": st.description,
+                    "schema_chars": st.schema_chars,
+                    "instructions_chars": st.instructions_chars,
+                    "last_error": st.last_error,
+                    "down_since": st.down_since,
+                    "next_retry_at": st.next_retry_at,
+                }
+                for st in service.mcp_status()
+            ],
+        }
 
     @app.post("/v1/chat", response_model=ChatOut)
     async def chat(body: ChatIn, user: User):

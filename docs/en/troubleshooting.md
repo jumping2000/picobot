@@ -56,8 +56,13 @@ Log messages and errors are in Italian; the original text is quoted so you can s
 | `skill '<name>' gia' installata: usa --force` | Add `--force` to replace it |
 | `Solo un amministratore può installare o rimuovere skill.` | Put your id in `ADMIN_USER_IDS` (`.env`) and apply with `docker compose up -d` (a plain `restart` does not re-read `.env`); with the key empty the commands are off |
 | `il repository risponde con un redirect...` | From chat, git does not follow HTTP redirects: use the repository's current URL (for example `github.com` without `www.`, or ending in `.git` on GitLab) |
-| `MCP: server '<name>' non disponibile, salto` | Check command/URL; try it by hand inside the container; restart after changes |
-| `MCP: config non valida` | Invalid JSON in `config/mcp_config.json` |
+| `MCP: server '<name>' non disponibile, salto` | Check command or URL (URLs must start with `http://` or `https://`); inspect state with `/mcp` and reload after fixing with `/mcp_reload` (the supervisor also retries automatically with backoff) |
+| `MCP: server '<name>' config non valida, salto: picobot.<field>: ...` | Unknown key or invalid value inside that server's `picobot` block: fix the named field in `config/mcp_config.json` and run `/mcp_reload` |
+| `MCP: server '<name>' saltato per collisione sui tool ...` | Two servers sharing an agent scope expose the same tool name (e.g. `search`): set `"tool_prefix": "<prefix>"` or `exclude_tools` in one server's `picobot` block, then `/mcp_reload` |
+| `MCP: config non valida` | Invalid JSON syntax in `config/mcp_config.json` |
+| `⚠️ Azione MCP non eseguita: ...` | Confirmation was denied or timed out, or the request came from a channel that cannot approve confirmable MCP actions (email, schedules, or API without `"approve_code": true`) |
+| `text brave: HTTP 401/403/429` | Invalid `BRAVE_API_KEY` or exhausted Brave quota: search automatically falls back to DuckDuckGo and places Brave at the end of the queue for 24 hours |
+| `news brave: HTTP 400 (OPTION_NOT_IN_PLAN)` | Your Brave plan includes LLM Context but not the News endpoint: news queries fall back to DuckDuckGo/Bing/Yahoo while Brave stays first for `web_search` |
 
 ## Scheduler
 

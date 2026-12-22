@@ -48,9 +48,15 @@ def test_missing_file_gives_defaults(yaml_cfg):
 
 
 def test_yaml_value_used(yaml_cfg):
-    yaml_cfg("memory:\n  history_runs: 10\nweb:\n  region: us-en\n")
+    yaml_cfg("memory:\n  history_runs: 10\nweb:\n  region: us-en\n  brave_max_tokens: 4096\n")
     s = Settings()
-    assert s.history_runs == 10 and s.region == "us-en"
+    assert s.history_runs == 10 and s.region == "us-en" and s.brave_max_tokens == 4096
+
+
+def test_brave_max_tokens_bounds(yaml_cfg):
+    yaml_cfg("web:\n  brave_max_tokens: 512\n")
+    with pytest.raises(ConfigError, match=re.escape("web.brave_max_tokens")):
+        Settings()
 
 
 def test_env_beats_yaml_and_warns(yaml_cfg, monkeypatch, caplog):

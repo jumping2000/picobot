@@ -67,6 +67,24 @@ class H(BaseHTTPRequestHandler):
                                                 "description": "migrazione rete"}, "e1")
         elif last["role"] != "tool" and "schedule_task" in names and "ogni mattina" in user:   # router: schedula
             msg = _tool_call("schedule_task", {"cron": "0 8 * * *", "richiesta": "dimmi il meteo"}, "st")
+        elif "temperatura" in user and any(n.endswith("get_temp") for n in names):   # Integrations / MCP lettura
+            if tool_out:
+                msg = {"role": "assistant", "content": f"Temperatura: {tool_out[-1]}"}
+            else:
+                tname = next(n for n in names if n.endswith("get_temp"))
+                msg = _tool_call(tname, {"room": "salotto"}, "gt1")
+        elif "cancella configurazione" in user and any(n.endswith("delete_all") for n in names):   # MCP distruttivo
+            if tool_out:
+                msg = {"role": "assistant", "content": f"Esito: {tool_out[-1]}"}
+            else:
+                tname = next(n for n in names if n.endswith("delete_all"))
+                msg = _tool_call(tname, {"target": "luci"}, "da1")
+        elif ("temperatura" in user or "cancella configurazione" in user) and "delegate_task_to_member" in names:
+            if last["role"] == "tool" and tool_out:
+                msg = {"role": "assistant", "content": tool_out[-1]}
+            else:
+                member = "simpleteam" if "summarize_document" in names else "integrations"
+                msg = _tool_call("delegate_task_to_member", {"member_id": member, "task": user}, "dm1")
         elif last["role"] != "tool":
             if "summarize_document" in names and "[documento caricato" in user and (
                     "riassum" in user or user.rstrip().endswith("]")):

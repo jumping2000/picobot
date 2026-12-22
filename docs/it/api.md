@@ -24,7 +24,8 @@ schedule e file: usa il tuo id Telegram per condividerli con Telegram. Token man
 
 | Metodo | Percorso | Descrizione |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.8.0"}` — senza autenticazione |
+| `GET` | `/health` | `{"status": "ok", "version": "0.10.0", "mcp": {"configured": 2, "connected": 2}}` — senza autenticazione |
+| `GET` | `/v1/mcp` | Stato dettagliato dei server MCP (senza URL o segreti) |
 | `POST` | `/v1/chat` | Invia un messaggio |
 | `GET` | `/v1/files/{id}` | Scarica un file consegnato (24 h) |
 | `POST` | `/v1/summarize` | Riassume un documento caricato o una pagina web (form) |
@@ -42,7 +43,7 @@ Richiesta:
 |---|---|---|---|
 | `message` | stringa | — | 1-8.000 caratteri |
 | `session_id` | stringa | casuale | `[A-Za-z0-9_-]`, max 80. Riusalo per continuare una conversazione |
-| `approve_code` | bool | `false` | Pre-approva l'esecuzione di codice per **questa richiesta** |
+| `approve_code` | bool | `false` | Pre-approva l'esecuzione di codice e le azioni MCP che richiedono conferma per **questa richiesta** |
 | `target` | `auto` \| `simple` \| `complex` | `auto` | `auto` = decide il router |
 
 Risposta:
@@ -56,8 +57,9 @@ Risposta:
 ```
 
 > [!IMPORTANT]
-> L'API non ha una conferma interattiva. Senza `"approve_code": true` gli agenti non possono eseguire codice,
-> quindi non possono generare file Office. Con il flag, fino a `CODE_MAX_RUNS` esecuzioni sono approvate senza revisione.
+> L'API non ha una conferma interattiva. Senza `"approve_code": true` gli agenti non possono eseguire codice (quindi
+> non possono generare file Office) né invocare tool MCP che richiedono conferma. Con il flag attivo, in quella
+> richiesta sono approvate fino a `CODE_MAX_RUNS` esecuzioni di codice e le azioni MCP soggette a conferma.
 
 Le richieste con lo stesso `session_id` vengono serializzate.
 
@@ -79,6 +81,33 @@ Form (multipart con `file`, oppure normale con `url`):
 
 Risposta: `{"summary": "...", "session_id": "..."}`. Sempre diretto (senza router). Una pagina non
 scaricabile o senza articolo leggibile dà `422` con il motivo.
+
+### `GET /v1/mcp`
+
+Restituisce il riepilogo numerico e lo stato di ciascun server MCP configurato (senza mai esporre URL, comandi,
+header o variabili d'ambiente):
+
+```json
+{
+  "mcp": {"configured": 2, "connected": 2},
+  "servers": [
+    {
+      "name": "home-assistant",
+      "status": "connected",
+      "scope": "all",
+      "tools": ["ha_get_overview", "ha_search", "ha_call_write_tool"],
+      "tools_count": 3,
+      "confirm_tools": ["ha_call_write_tool"],
+      "description": "Domotica di casa",
+      "schema_chars": 18420,
+      "instructions_chars": 2000,
+      "last_error": "",
+      "down_since": null,
+      "next_retry_at": null
+    }
+  ]
+}
+```
 
 ### `GET /v1/memory`
 

@@ -20,16 +20,14 @@ from agno.team import Team
 from agno.workflow import Workflow
 
 from . import skills_cli, web
-from .agents import dated
 from .config import Settings
 from .context import Reply, RunCtx, reset_ctx, set_ctx
 from .documents import DocumentError
-from .mcp_loader import close_mcp_tools, load_mcp_tools
 from .mailbox import Mailbox, session_for
+from .mcp_registry import McpRegistry, ReloadResult, ServerStatus
 from .scheduler import Scheduler
-from .prompts import router_instructions
 from .skills import SkillInfo, SkillRegistry
-from .team import build_router
+from .team import apply_mcp, build_router
 from .tools.files import purge_outbox
 from .trace import build_trace, summary_line, write_trace
 from .web import fetch_article
@@ -68,8 +66,9 @@ class PicoBotService:
         self.doc_flow: Workflow | None = None
         self.scheduler: Scheduler | None = None
         self.mailbox: Mailbox | None = None
-        self._mcp: list = []
-        self.registry = SkillRegistry(settings)   # skill globali, ricaricate a caldo
+        self.mcp = McpRegistry(settings)           # supervisore MCP (health-check, retry, reload)
+        self._mcp_seen: int = 0
+        self.registry = SkillRegistry(settings)    # skill globali, ricaricate a caldo
 
     async def start(self) -> None:
         self.s.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -77,22 +76,23 @@ class PicoBotService:
             purge_outbox(self.s)
         except OSError:
             logger.exception("Pulizia outbox fallita")
-        self._mcp = await load_mcp_tools(self.s.mcp_config_path)
+        await self.mcp.start()
+        self._mcp_seen = self.mcp.version
         self.doc_flow = build_doc_workflow(self.s)
         self.scheduler = Scheduler(self.s, self._ask_text)   # prima del router: i suoi tool lo usano
         self.mailbox = Mailbox(self.s) if self.s.email_enabled else None   # prima del router: i suoi tool lo usano
-        self.team = build_router(self.s, self.registry, mcp_tools=self._mcp, doc_flow=self.doc_flow,
+        self.team = build_router(self.s, self.registry, mcp=self.mcp, doc_flow=self.doc_flow,
                                  scheduler=self.scheduler, mailbox=self.mailbox,
                                  record_mail=self.record_outgoing_mail)
         self.team.initialize_team()   # necessario per leggere/scrivere sessioni fuori da un run (riassunti)
         logger.info("PicoBot pronto (modello=%s, strong=%s, mcp=%d, allow_code=%s, trace=%s, log=%s/%s).",
-                    self.s.llm_model_id, self.s.strong_model_id, len(self._mcp), self.s.allow_code,
+                    self.s.llm_model_id, self.s.strong_model_id, self.mcp.connected_count(), self.s.allow_code,
                     self.s.trace_enabled, self.s.log_level, self.s.log_format)
 
     async def stop(self) -> None:
         if self.scheduler:
             await self.scheduler.stop()
-        await close_mcp_tools(self._mcp)
+        await self.mcp.stop()
 
     async def ask(self, text: str, *, user_id: str, session_id: str, ctx: RunCtx | None = None,
                   target: str = "auto") -> Reply:
@@ -103,13 +103,17 @@ class PicoBotService:
         assert self.team is not None, "start() non chiamato"
         if target not in TARGETS:
             raise ValueError(f"target non valido: {target!r} (ammessi: {', '.join(sorted(TARGETS))})")
-        if self.registry.refresh():   # skill aggiunte/rimosse sull'host: le vedono subito router e ComplexTeam
-            self.team.instructions = dated(self.s, router_instructions(self.registry.names(), self.s.skills_router_hint_max))
+        skills_changed = self.registry.refresh()
+        mcp_changed = self.mcp.version != self._mcp_seen
+        if skills_changed or mcp_changed:   # skill o server MCP cambiati: aggiorna prompt e tool sul posto
+            self._mcp_seen = self.mcp.version
+            apply_mcp(self.s, self.team, self.registry, self.mcp)
         ctx = ctx or RunCtx(user_id=user_id, channel="unknown")
         runner = self.team if target == "auto" else self._member(TARGETS[target])
         # un team richiamato direttamente non usa MAI l'id di sessione del router (non deve sovrascriverla)
         run_sid = session_id if target == "auto" else f"{session_id}:{target}"
         token = set_ctx(ctx)
+        self.mcp.request_started()
         t0, out, err = time.monotonic(), None, None
         try:
             out = await runner.arun(text, user_id=user_id, session_id=run_sid)
@@ -117,6 +121,7 @@ class PicoBotService:
             err = e
             raise
         finally:
+            self.mcp.request_finished()
             self._trace(out, text, ctx, session_id, target, time.monotonic() - t0, err)   # col ctx: req nel log
             reset_ctx(token)
         content = out.content if isinstance(out.content, str) else str(out.content)
@@ -145,6 +150,19 @@ class PicoBotService:
     def skill_info(self) -> list[SkillInfo]:
         self.registry.refresh()
         return self.registry.info()
+
+    def mcp_status(self) -> list[ServerStatus]:
+        return self.mcp.status()
+
+    def mcp_counts(self) -> dict[str, int]:
+        return {"configured": self.mcp.configured_count(), "connected": self.mcp.connected_count()}
+
+    async def mcp_reload(self) -> ReloadResult:
+        res = await self.mcp.reload()
+        if self.team is not None:
+            self._mcp_seen = self.mcp.version
+            apply_mcp(self.s, self.team, self.registry, self.mcp)
+        return res
 
     @asynccontextmanager
     async def fetched_skill(self, source: str, *, allow_local: bool) -> AsyncIterator[Path]:

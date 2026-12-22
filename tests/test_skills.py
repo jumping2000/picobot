@@ -179,7 +179,8 @@ def test_skills_only_in_complexteam(d, tmp_path):
     )
     assert ct.skills is reg.skills and all(m.skills is reg.skills for m in ct.members)
     assert set(member) == {"Researcher", "Analyst", "Writer", "Critic"}
-    assert all(probe in m.tools for m in ct.members)
+    assert all(probe in member[k].tools for k in ("Researcher", "Analyst"))
+    assert all(probe not in member[k].tools for k in ("Writer", "Critic"))
     assert {"run_python", "run_node", "deliver_file", "save_text_file"} <= _names(
         member["Writer"]
     )  # v0.5

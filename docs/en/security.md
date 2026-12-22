@@ -113,7 +113,12 @@ Limits of installing from chat:
 > - Generated code has **unrestricted network access**.
 > - It runs as the same user as the bot, so it **can read `data/`** (database, Telegram state, outbox).
 > - Analyst and Writer are not isolated from each other.
-> - **MCP tools do not ask for confirmation.**
+> - **MCP confirmations rely on server annotations (`mcp_guard`).** With `picobot.confirm: "auto"` (default), MCP tools
+  advertised by the server with `destructiveHint: true` or `readOnlyHint: false` require human confirmation (once per
+  tool per request on Telegram and CLI; on the API only with `approve_code: true`; always refused on email and
+  schedules). Annotations are declared by the server, however: a write-capable server that omits annotations is
+  treated as trusted unless you set `"unannotated": "confirm"` or `"confirm": "all"` in `mcp_config.json` (see
+  [mcp.md](mcp.md#action-confirmation-mcp_guard)).
 > - After the first confirmation of a request, the following executions of the same request are not shown before
 >   they run: check them afterwards with `/trace` or in the log.
 > - **Outside Docker on Windows** the CPU, memory and file-size limits are not applied: only the timeout and the
@@ -125,10 +130,10 @@ Limits of installing from chat:
 ## Hardening checklist
 
 - [ ] Keep `TELEGRAM_ALLOWED_USER_IDS` minimal and `ALLOW_ALL_USERS=false`.
-- [ ] Put in `ADMIN_USER_IDS` only those who may change skills, or leave the key empty.
+- [ ] Put in `ADMIN_USER_IDS` only those who may manage skills and MCP servers (`/skill_add`, `/mcp`, `/mcp_reload`), or leave the key empty.
 - [ ] Use long random API tokens; one per client.
 - [ ] Keep `API_BIND=127.0.0.1`, or enable TLS (`API_SSL_CERTFILE`/`API_SSL_KEYFILE`) or a reverse proxy.
 - [ ] Never commit `.env` (it is in `.gitignore`).
-- [ ] Review `config/mcp_config.json`: trusted servers, minimal scope.
+- [ ] Review `config/mcp_config.json`: trusted servers, `exclude_tools`/`include_tools` to trim exposure, and `"unannotated": "confirm"` (or `"confirm": "all"`) on write-capable servers that omit MCP annotations.
 - [ ] Use `approve_code: true` only for requests you trust.
 - [ ] Restrict outbound network from the container at the Docker/firewall level if you need it.

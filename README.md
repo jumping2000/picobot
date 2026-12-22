@@ -6,7 +6,7 @@
 
 🇬🇧 English · 🇮🇹 [Italiano](README_IT.md)
 
-[![Version](https://img.shields.io/badge/version-0.9.2-blue)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.10.0-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Agno](https://img.shields.io/badge/Agno-3.x-FF6B35)](https://github.com/agno-agi/agno)
@@ -26,10 +26,10 @@
 ---
 
 PicoBot is a self-hosted personal assistant. A cheap **router** model answers simple questions on its own and
-delegates the rest to one of three paths: a fast **SimpleTeam** (web search, market quotes, small Python scripts),
-a powerful **ComplexTeam** (deep research, analysis, Word/PowerPoint/Excel documents via skills and MCP) or a
-**document summary workflow**. It remembers a per-user profile, recurring projects and people, and runs scheduled
-tasks with cron.
+delegates the rest to one of three paths: a fast **SimpleTeam** (web search, market quotes, small Python scripts, and
+connected MCP services), a powerful **ComplexTeam** (deep research, analysis, Word/PowerPoint/Excel documents via
+skills and MCP) or a **document summary workflow**. It remembers a per-user profile, recurring projects and people,
+and runs scheduled tasks with cron.
 
 > [!NOTE]
 > The agents' prompts are written in Italian, but PicoBot answers in the user's language. A few commands keep their
@@ -40,12 +40,12 @@ tasks with cron.
 | | |
 |---|---|
 | 🧭 **Cost-aware routing** | Cheap model for routing and simple tasks, strong model only for the ComplexTeam |
-| 👥 **Two agent teams** | SimpleTeam (Web, Finance, Coder) and ComplexTeam (Researcher, Analyst, Writer, Critic) |
+| 👥 **Two agent teams** | SimpleTeam (Web, Finance, Coder, Integrations) and ComplexTeam (Researcher, Analyst, Writer, Critic) |
 | 📄 **Office documents** | Creates `.docx`, `.pptx`, `.xlsx` files through installable [Agent Skills](docs/en/skills.md) |
-| 🔌 **MCP servers** | Any MCP server (stdio or HTTP) in Claude Desktop format, shared by the ComplexTeam |
+| 🔌 **MCP servers** | Any MCP server (stdio or HTTP) with dynamic router catalog, background health check & retry, `/mcp_reload`, and annotation-based confirmations — see [mcp](docs/en/mcp.md) |
 | 🎤 **Voice messages** | Telegram voice notes and audio files transcribed locally (faster-whisper on CPU, Italian and English), then executed like typed text — see [voice](docs/en/voice.md) |
 | 📚 **Summaries** | Documents (PDF, DOCX, TXT, MD, CSV, JSON, LOG; parallel map-reduce above 100,000 characters) and web pages (`/riassumi <link>`) |
-| 🌐 **Up-to-date search** | Agents know today's date and time; web search asks one engine at a time (the most reliable first, learned from the last 24 hours) and moves on only when it finds nothing |
+| 🌐 **Up-to-date search** | Agents know today's date and time; web and news search ask one engine at a time (Brave Search API first when `BRAVE_API_KEY` is set, then DuckDuckGo/Keenable/Bing/Yahoo ordered by 24h reliability) and move on only when one finds nothing |
 | 🧠 **Memory & profile** | Memories, structured profile (language, time zone, format, tickers) and entities, private per user |
 | ⏰ **Scheduler** | Recurring tasks, with cron or in plain words ("every weekday at 8am…"); the result goes back to the channel that created them |
 | 🧩 **Skills from chat** | Admins install and remove skills from Telegram or the CLI (`/skill_add <link>`, a `.zip` attachment, `/skill_remove`) |
@@ -62,9 +62,9 @@ flowchart TD
     U([User: Telegram · CLI · API]) --> R{{"Router<br/>cheap model<br/>session, memory, profile (write)"}}
     R -- "chat, general questions<br/>(1 LLM call)" --> U
     R -- summarize_document --> W["DocSummary workflow<br/>extract → map (>100k chars) → reduce"]
-    R --> S["SimpleTeam · cheap model"]
+    R --> S["SimpleTeam · cheap model<br/>+ MCP (Integrations)"]
     R --> C["ComplexTeam · strong model<br/>skills + MCP"]
-    S --> S1[Web] & S2[Finance] & S3[Coder]
+    S --> S1[Web] & S2[Finance] & S3[Coder] & S4[Integrations]
     C --> C1[Researcher] & C2[Analyst] & C3[Writer] & C4[Critic]
     SCH[["Scheduler (cron, SQLite)"]] -. same prompts .-> R
 ```
@@ -132,7 +132,7 @@ Measured with the simulated model used in the tests:
 
 > [!WARNING]
 > Generated code has **unrestricted network access** and runs as the bot's user (it can read `data/`). The real
-> isolation boundary is the container. **MCP tools do not ask for confirmation**: configure only trusted servers.
+> isolation boundary is the container. MCP tools ask for confirmation when marked destructive or write-capable (`confirm: "auto"`), while unannotated tools are trusted unless you set `"unannotated": "confirm"` — configure only trusted servers.
 
 - Telegram is **fail-closed**: without authorized IDs, the bot does not start.
 - API tokens are compared in constant time; the API binds to `127.0.0.1` by default; direct HTTPS is supported.

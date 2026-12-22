@@ -45,11 +45,12 @@ blocchi e chiavi si scrivono in minuscolo, come nelle tabelle.
 | `LLM_STRONG_MODEL_ID` | *(vuoto)* | Modello forte, solo ComplexTeam. Vuoto = `LLM_MODEL_ID` |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot. Vuoto = Telegram disattivato |
 | `TELEGRAM_ALLOWED_USER_IDS` | — | Id numerici separati da virgola. Vuoto = **nessuno** (il bot non parte) |
-| `ADMIN_USER_IDS` | — | Id numerici separati da virgola che possono installare/rimuovere skill da chat (`/skill_add`, `/skill_remove`). Vuoto = comandi spenti per tutti; `ALLOW_ALL_USERS=true` da solo non rende admin nessuno |
+| `ADMIN_USER_IDS` | — | Id numerici separati da virgola abilitati ai comandi di amministrazione su Telegram (`/skill_add`, `/skill_remove`, `/mcp`, `/mcp_reload`, `/selftest`). Vuoto = comandi spenti per tutti; `ALLOW_ALL_USERS=true` da solo non rende admin nessuno |
 | `API_TOKENS` | — | Coppie `token:user_id` separate da virgola. Vuoto = API disattivata |
 | `CLI_USER_ID` | `cli` | Id utente della CLI. Usa il tuo id Telegram per condividere la memoria |
 | `AGENTMAIL_API_KEY` | — | Chiave API di AgentMail. L'email è attiva solo con questa chiave **e** `email.inbox_id` |
 | `EMAIL_ALLOWED_SENDERS` | — | Mittenti ammessi, `indirizzo[:user_id]` separati da virgola (es. `io@pippo.com:123456789`); l'indirizzo non distingue maiuscole. Senza `:user_id` lo user_id è l'indirizzo in minuscolo. Vuoto = **nessun mittente**. Una voce senza `@` o con `:` finale vuoto impedisce l'avvio |
+| `BRAVE_API_KEY` | *(vuota)* | Chiave di [Brave Search API](https://brave.com/search/api/). Quando è impostata, Brave è il primo motore provato sia per la ricerca web (endpoint LLM Context) sia per le notizie; senza chiave viene saltato |
 
 Restano in `.env` anche tre variabili che PicoBot non legge da `config.yaml`:
 
@@ -76,7 +77,14 @@ Ogni tabella è un blocco. La colonna **Variabile** è il nome della variabile d
 |---|---|---|---|
 | `paths.data_dir` | `DATA_DIR` | `/app/data` | Database (`picobot.db`), stato Telegram, inbox, outbox. Nel container la fissa il Dockerfile |
 | `paths.workspace_dir` | `WORKSPACE_DIR` | `/app/workspace` | `scripts/` e `outputs/` degli agenti. Nel container la fissa il Dockerfile |
-| `paths.mcp_config_path` | `MCP_CONFIG_PATH` | `/app/config/mcp_config.json` | Server MCP |
+| `paths.mcp_config_path` | `MCP_CONFIG_PATH` | `/app/config/mcp_config.json` | File JSON dei server MCP — vedi [mcp.md](mcp.md) |
+
+### `mcp` (supervisore server MCP)
+
+| Chiave | Variabile | Default | Descrizione |
+|---|---|---|---|
+| `mcp.mcp_health_interval_s` | `MCP_HEALTH_INTERVAL_S` | `60` | Secondi tra un ping di salute dei server MCP connessi e il controllo dei tentativi di riconnessione (minimo 10) |
+| `mcp.mcp_retry_max_s` | `MCP_RETRY_MAX_S` | `600` | Attesa massima del backoff esponenziale per i server MCP non raggiungibili, in secondi (minimo 60) |
 
 ### `memory` (sessione, memoria e costi)
 
@@ -93,7 +101,8 @@ Ogni tabella è un blocco. La colonna **Variabile** è il nome della variabile d
 
 | Chiave | Variabile | Default | Descrizione |
 |---|---|---|---|
-| `web.region` | `REGION` | `it-it` | Regione dei risultati della ricerca web (es. `us-en`, `uk-en`); vale per i motori DDGS, non per Keenable |
+| `web.region` | `REGION` | `it-it` | Regione dei risultati della ricerca web e notizie (es. `it-it`, `us-en`, `gb-en` o `uk-en`, `wt-wt` per ricerca globale): vale per i motori DDGS e viene tradotta nei parametri `country`/`search_lang` di Brave Search (`uk` → `GB`, `wt-wt` → `ALL`); non si applica a Keenable |
+| `web.brave_max_tokens` | `BRAVE_MAX_TOKENS` | `2048` | Budget massimo di token di estratti di pagina restituiti da Brave LLM Context per singola ricerca (`1024`–`32768`) |
 
 ### `code` (codice generato)
 

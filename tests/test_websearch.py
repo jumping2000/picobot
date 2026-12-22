@@ -173,3 +173,159 @@ def test_no_results_anywhere_is_a_message_not_an_error(tools):
     out = tools["web_search"]("borsa")
     assert "Nessun risultato" in out
     assert [e for _, e in FakeDDGS.calls] == [e for e in websearch.TEXT_ENGINES if e != "brave"]   # fixture senza chiave
+
+
+# ---------------- Brave: news, locale, taglio query, 200 vuoto, metadati, log ----------------
+def test_brave_locale_mappings_and_malformed_safe():
+    assert websearch._brave_locale("it-it") == {"country": "IT", "search_lang": "it"}
+    assert websearch._brave_locale("uk-en") == {"country": "GB", "search_lang": "en"}
+    assert websearch._brave_locale("wt-wt") == {"country": "ALL"}
+    assert websearch._brave_locale("tw-tzh") == {"country": "TW", "search_lang": "zh-hant"}
+    assert websearch._brave_locale("cn-zh") == {"country": "CN", "search_lang": "zh-hans"}
+    assert websearch._brave_locale("jp-jp") == {"country": "JP", "search_lang": "jp"}
+    assert websearch._brave_locale("br-pt") == {"country": "BR", "search_lang": "pt-br"}
+    for odd in ("", "it", "zh-hans-cn", "12-34"):
+        assert websearch._brave_locale(odd) == {}
+
+
+def test_brave_422_with_locale_retries_once_without_locale(monkeypatch, tmp_path):
+    FakeDDGS.calls, FakeDDGS.answers = [], {}
+    monkeypatch.setattr(websearch, "DDGS", FakeDDGS)
+    monkeypatch.setattr(websearch, "KeenableTools", FakeKeenable)
+    seen_params: list[dict] = []
+
+    def get(url, **kw):
+        seen_params.append(kw["params"])
+        if len(seen_params) == 1:
+            return httpx.Response(422, json={"error": {"code": "VALIDATION"}}, request=httpx.Request("GET", url))
+        return httpx.Response(200, json={"grounding": {"generic": [
+            {"title": "ok", "url": "https://ok.it", "snippets": ["s"]}]}}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(websearch.httpx, "get", get)
+    t = {f.__name__: f for f in websearch.make_web_tools(Settings(data_dir=tmp_path, brave_api_key="k", region="zz-zz"))}
+    out = json.loads(t["web_search"]("test"))
+    assert out[0]["title"] == "ok" and len(seen_params) == 2
+    assert "country" in seen_params[0] and "country" not in seen_params[1]
+
+
+def test_brave_query_trimmed_to_word_and_char_limits(brave):
+    # Limite di 400 caratteri sul confine di parola (44 parole da 8 car. + 43 spazi = 395 car.)
+    long_chars = " ".join(f"parola{i:02d}" for i in range(70))
+    brave["tool"](long_chars)
+    sent_chars = brave["kw"]["params"]["q"]
+    assert len(sent_chars) == 395 <= 400 and sent_chars.endswith("parola43")
+
+    # Limite di 50 parole corte
+    long_words = " ".join(f"w{i}" for i in range(70))
+    brave["tool"](long_words)
+    sent_words = brave["kw"]["params"]["q"]
+    assert len(sent_words.split()) == 50 and sent_words.endswith("w49")
+
+
+def test_brave_empty_200_falls_through_without_penalizing_24h_score(monkeypatch, tmp_path):
+    FakeDDGS.calls, FakeDDGS.answers = [], {"duckduckgo": [{"title": "ddg"}]}
+    monkeypatch.setattr(websearch, "DDGS", FakeDDGS)
+    monkeypatch.setattr(websearch, "KeenableTools", FakeKeenable)
+    responses = iter([
+        httpx.Response(200, json={"grounding": {"generic": []}}, request=httpx.Request("GET", "x")),
+        httpx.Response(200, json={"grounding": {"generic": [
+            {"title": "brave2", "url": "https://b.it", "snippets": ["ok"]}]}}, request=httpx.Request("GET", "x")),
+    ])
+
+    def get(url, **kw):
+        FakeDDGS.calls.append(("text", "brave"))
+        return next(responses)
+
+    monkeypatch.setattr(websearch.httpx, "get", get)
+    s = Settings(data_dir=tmp_path, brave_api_key="k")
+    t = {f.__name__: f for f in websearch.make_web_tools(s)}["web_search"]
+
+    # Prima ricerca: Brave risponde 200 vuoto -> ripiega su DuckDuckGo
+    assert json.loads(t("codice_inesistente_xyz")) == [{"title": "ddg"}]
+    assert [e for _, e in FakeDDGS.calls] == ["brave", "duckduckgo"]
+
+    # Seconda ricerca: Brave NON e' stato penalizzato in picobot_search_log, quindi resta il PRIMO motore!
+    FakeDDGS.calls.clear()
+    assert json.loads(t("seconda query"))[0]["title"] == "brave2"
+    assert [e for _, e in FakeDDGS.calls] == ["brave"]
+
+
+def test_brave_extracts_date_from_sources_and_respects_brave_max_tokens(monkeypatch, tmp_path):
+    monkeypatch.setattr(websearch, "DDGS", FakeDDGS)
+    monkeypatch.setattr(websearch, "KeenableTools", FakeKeenable)
+    captured = {}
+
+    def get(url, **kw):
+        captured["params"] = kw["params"]
+        return httpx.Response(200, json={
+            "grounding": {"generic": [{"title": "Art", "url": "https://e.it/a", "snippets": ["testo"]}]},
+            "sources": {"https://e.it/a": {"age": ["15 Dec 2026", "2026-12-15", "6 days ago", "2026-12-15T00:00:00Z"]}},
+        }, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(websearch.httpx, "get", get)
+    s = Settings(data_dir=tmp_path, brave_api_key="k", brave_max_tokens=4096)
+    out = json.loads({f.__name__: f for f in websearch.make_web_tools(s)}["web_search"]("energia"))
+    assert captured["params"]["maximum_number_of_tokens"] == 4096
+    assert out == [{"title": "Art", "url": "https://e.it/a", "description": "testo", "date": "2026-12-15"}]
+
+
+def test_brave_news_first_and_plan_error_isolates_news_from_web(monkeypatch, tmp_path, caplog):
+    import logging
+
+    FakeDDGS.calls, FakeDDGS.answers = [], {"duckduckgo": [{"title": "ddg-news"}]}
+    monkeypatch.setattr(websearch, "DDGS", FakeDDGS)
+    monkeypatch.setattr(websearch, "KeenableTools", FakeKeenable)
+    mode = {"news": "ok"}
+
+    def get(url, **kw):
+        cat = "news" if "/news/" in url else "text"
+        FakeDDGS.calls.append((cat, "brave"))
+        if cat == "news" and mode["news"] == "ok":
+            return httpx.Response(200, json={"results": [{
+                "title": "Notizia", "url": "https://ansa.it/1", "description": "Dettaglio",
+                "page_age": "2026-12-21T10:00:00", "meta_url": {"hostname": "ansa.it"},
+            }]}, request=httpx.Request("GET", f"{url}?q=querySegreta123"))
+        if cat == "news":
+            return httpx.Response(400, json={"error": {"code": "OPTION_NOT_IN_PLAN"}},
+                                  request=httpx.Request("GET", f"{url}?q=querySegreta123"))
+        return httpx.Response(200, json={"grounding": {"generic": [
+            {"title": "web-ok", "url": "https://w.it", "snippets": ["w"]}]}},
+            request=httpx.Request("GET", f"{url}?q=querySegreta123"))
+
+    monkeypatch.setattr(websearch.httpx, "get", get)
+    s = Settings(data_dir=tmp_path, brave_api_key="k")
+    t = {f.__name__: f for f in websearch.make_web_tools(s)}
+
+    # 1. News con Brave funzionante: data e fonte estratti
+    n1 = json.loads(t["search_news"]("piazza affari"))
+    assert n1 == [{"title": "Notizia", "url": "https://ansa.it/1", "description": "Dettaglio",
+                   "date": "2026-12-21T10:00:00", "source": "ansa.it"}]
+
+    # 2. Se il piano non include News (400 OPTION_NOT_IN_PLAN): fallback a DuckDuckGo, log SENZA querySegreta123,
+    #    e Brave resta comunque il PRIMO motore per web_search!
+    s2 = Settings(data_dir=tmp_path / "d2", brave_api_key="k")
+    t2 = {f.__name__: f for f in websearch.make_web_tools(s2)}
+    mode["news"] = "no_plan"
+    FakeDDGS.calls.clear()
+    with caplog.at_level(logging.INFO, logger="picobot.tools.websearch"):
+        n2 = json.loads(t2["search_news"]("querySegreta123"))
+    assert n2 == [{"title": "ddg-news"}]
+    assert "HTTP 400 (OPTION_NOT_IN_PLAN)" in caplog.text
+    assert "querySegreta123" not in caplog.text
+
+    FakeDDGS.calls.clear()
+    assert json.loads(t2["web_search"]("querySegreta123"))[0]["title"] == "web-ok"
+    assert FakeDDGS.calls == [("text", "brave")]
+
+
+def test_unexpected_engine_exception_isolated_in_cascade(monkeypatch, tmp_path):
+    FakeDDGS.calls, FakeDDGS.answers = [], {"duckduckgo": [{"title": "salvato"}]}
+    monkeypatch.setattr(websearch, "DDGS", FakeDDGS)
+    monkeypatch.setattr(websearch, "KeenableTools", FakeKeenable)
+
+    def boom(*a, **kw):
+        raise RuntimeError("schema inatteso")
+
+    monkeypatch.setattr(websearch, "_ask_brave", boom)
+    t = {f.__name__: f for f in websearch.make_web_tools(Settings(data_dir=tmp_path, brave_api_key="k"))}
+    assert json.loads(t["web_search"]("test")) == [{"title": "salvato"}]

@@ -4,6 +4,46 @@ All notable changes to PicoBot are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-21
+
+### Added
+
+- **MCP supervisor and registry (`McpRegistry`)**: periodic background liveness pings (`mcp.mcp_health_interval_s`,
+  default 60 s), exponential backoff retries for unreachable servers (`mcp.mcp_retry_max_s`, default 600 s), immediate
+  health check on transport errors, and automatic in-place updates of agent tool lists and router prompts without
+  restarting the process.
+- **`Integrations` specialist in `SimpleTeam`** (cheap model): handles quick queries and actions on connected MCP
+  servers (smart home, personal knowledge bases, reference docs), created automatically whenever at least one enabled
+  MCP server targets `simple` or `all`.
+- **Dynamic MCP catalog and server instructions**: the router and team leaders receive a live catalog (`name` + short
+  description) of connected MCP servers so they delegate instead of answering from memory; agents mounting an MCP
+  server receive its handshake `instructions` (or a custom override), truncated to `picobot.max_instructions_chars`
+  (default 2,000).
+- **Per-server `picobot` block in `config/mcp_config.json`**: `description`, `instructions`, `max_instructions_chars`,
+  `include_tools`, `exclude_tools`, `tool_prefix`, `confirm`, `unannotated` and `scope` (`simple` | `complex` | `all`),
+  plus top-level `type` alias (`streamableHttp`, `http`, `sse`, `stdio`), HTTP `timeout_seconds` support, tool-name
+  collision detection and secret/URL path sanitization in errors and status views.
+- **Annotation-based MCP confirmation (`mcp_guard`)**: `confirm: "auto"` inspects standard MCP `ToolAnnotations`
+  (`destructiveHint`, `readOnlyHint`), asking once per tool per request on Telegram and in the CLI, allowing the REST
+  API only with `"approve_code": true`, and always refusing confirmable MCP actions on email and scheduled runs, with
+  a fixed `⚠️ Azione MCP non eseguita` notice when refused.
+- **MCP runtime commands and API**: `/mcp` and `/mcp_reload` (admins on Telegram, always in the CLI, with safe
+  deferred session close while requests are in flight), authenticated `GET /v1/mcp`, and numeric `"mcp"` counts in
+  public `GET /health`.
+- **Brave Search for news & configurable token budget**: `search_news` now tries Brave's `/res/v1/news/search` first
+  when `BRAVE_API_KEY` is set (falling back to DuckDuckGo/Bing/Yahoo and tracking `news` reliability separately from
+  `web_search`); `web.brave_max_tokens` (`1024`–`32768`, default `2048`) configures the LLM Context token budget, and
+  publication dates/sources are extracted from Brave responses when available.
+
+### Changed
+
+- In `ComplexTeam`, MCP tools (`scope` `complex` or `all`) are now attached only to **Researcher** and **Analyst**;
+  **Writer** and **Critic** no longer carry MCP tool schemas.
+- **Brave Search reliability, locale mapping, and log privacy**: `web.region` values are safely translated to Brave ISO
+  parameters (`uk-en` → `GB`, `wt-wt` → `ALL`, with automatic locale-less retry on HTTP `422` and query trimming to 50
+  words / 400 characters); an HTTP `200` empty match from Brave falls through to the next engine without penalizing
+  Brave's 24-hour score; error logs record only HTTP status and Brave error codes (never URLs containing user queries).
+
 ## [0.9.2] - 2026-11-15
 
 ### Added

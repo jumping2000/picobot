@@ -25,8 +25,9 @@ from ..stt import SttError, transcribe
 from ..tools.sandbox import _execute
 from ..web import is_url
 from .common import (
-    HELP, SKILL_ADMIN_OFF, SKILL_ADMIN_ONLY, add_skill_flow, code_approval_note, format_memory_report, format_schedules,
-    parse_schedule_args, remove_skill_flow, split_text, trace_text,
+    HELP, MCP_ADMIN_OFF, MCP_ADMIN_ONLY, SKILL_ADMIN_OFF, SKILL_ADMIN_ONLY, add_skill_flow, code_approval_note,
+    format_mcp_status, format_memory_report, format_schedules, mcp_reload_flow, parse_schedule_args,
+    remove_skill_flow, split_text, trace_text,
 )
 from .tg_format import send_formatted
 
@@ -85,6 +86,15 @@ class TelegramGateway:
         if self.is_admin(update):
             return True
         await update.message.reply_text(SKILL_ADMIN_ONLY if self.s.admin_ids else SKILL_ADMIN_OFF)
+        return False
+
+    async def _mcp_gate(self, update: Update) -> bool:
+        """True se l'utente puo' consultare o ricaricare gli MCP (solo admin)."""
+        if not self.authorized(update):
+            return False
+        if self.is_admin(update):
+            return True
+        await update.message.reply_text(MCP_ADMIN_ONLY if self.s.admin_ids else MCP_ADMIN_OFF)
         return False
 
     @staticmethod
@@ -242,6 +252,21 @@ class TelegramGateway:
         info = self.service.skill_info()
         text = "\n".join(f"{i.name}: {i.description[:120]}" for i in info) if info else "Nessuna skill installata."
         await update.message.reply_text(text)
+
+    async def on_mcp(self, update, ctx):
+        if not await self._mcp_gate(update):
+            return
+        for chunk in split_text(format_mcp_status(self.service.mcp_status(), self.s.timezone)):
+            await update.message.reply_text(chunk)
+
+    async def on_mcp_reload(self, update, ctx):
+        if not await self._mcp_gate(update):
+            return
+        chat_id, uid = update.effective_chat.id, update.effective_user.id
+        text = await self._with_typing(ctx, chat_id, mcp_reload_flow(
+            self.service, user=str(uid), channel="telegram"))
+        for chunk in split_text(text):
+            await update.message.reply_text(chunk)
 
     async def _skill_add(self, update, ctx, source: str, allow_local: bool, label: str | None = None) -> None:
         chat_id, uid = update.effective_chat.id, update.effective_user.id
@@ -507,6 +532,8 @@ def build_application(s: Settings, service: PicoBotService) -> tuple[Application
     app.add_handler(CommandHandler("skills", gw.on_skills))
     app.add_handler(CommandHandler("skill_add", gw.on_skill_add))
     app.add_handler(CommandHandler("skill_remove", gw.on_skill_remove))
+    app.add_handler(CommandHandler("mcp", gw.on_mcp))
+    app.add_handler(CommandHandler("mcp_reload", gw.on_mcp_reload))
     app.add_handler(CommandHandler("simple", gw.on_simple))
     app.add_handler(CommandHandler("complex", gw.on_complex))
     app.add_handler(CommandHandler("riassumi", gw.on_riassumi))

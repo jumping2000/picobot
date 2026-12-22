@@ -19,6 +19,10 @@ paths:
   # workspace_dir: /app/workspace   # agent working files. In the Docker image the Dockerfile fixes it (/app/workspace): it has no effect here
   mcp_config_path: /app/config/mcp_config.json
 
+mcp:                                # MCP servers supervisor (server definitions live in paths.mcp_config_path)
+  mcp_health_interval_s: 60         # seconds between liveness pings and retry checks (>= 10)
+  mcp_retry_max_s: 600              # maximum retry backoff for unreachable servers, in seconds (>= 60)
+
 memory:                             # session, memory and costs
   history_runs: 6
   enable_memory: true
@@ -28,7 +32,8 @@ memory:                             # session, memory and costs
   team_max_iterations: 3
 
 web:
-  region: it-it                     # region of web search results (e.g. us-en, uk-en)
+  region: it-it                     # region of web search results (e.g. it-it, us-en, gb-en, wt-wt)
+  brave_max_tokens: 2048            # token budget of page excerpts from Brave LLM Context (1024..32768)
 
 code:                               # generated code
   code_timeout_s: 30

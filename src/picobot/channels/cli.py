@@ -10,7 +10,8 @@ from ..scheduler import ScheduleError, code_approval_prompt
 from ..service import PicoBotService
 from ..web import is_url
 from .common import (
-    HELP, add_skill_flow, code_approval_note, format_memory_report, format_schedules, parse_schedule_args, remove_skill_flow, trace_text,
+    HELP, add_skill_flow, code_approval_note, format_mcp_status, format_memory_report, format_schedules,
+    mcp_reload_flow, parse_schedule_args, remove_skill_flow, trace_text,
 )
 
 CLI_HELP = (HELP
@@ -22,6 +23,8 @@ CLI_HELP = (HELP
             .replace("/skill_add <link> | /skill_remove <nome> - installa o rimuove una skill "
                      "(solo amministratori; o allega uno .zip con didascalia /skill_add)",
                      "/skill_add <percorso o link> | /skill_remove <nome> - installa o rimuove una skill")
+            .replace("/mcp | /mcp_reload - stato dei server MCP o rilettura di mcp_config.json (solo amministratori)",
+                     "/mcp | /mcp_reload - stato dei server MCP o rilettura di mcp_config.json")
             + "\n/quit - esci")
 
 
@@ -86,6 +89,10 @@ async def run_cli(s: Settings, service: PicoBotService) -> None:
                     print("Uso: /skill_remove <nome>")
                     continue
                 print(await remove_skill_flow(service, arg.strip(), user=uid, channel="cli"))
+            elif cmd == "/mcp":
+                print(format_mcp_status(service.mcp_status(), s.timezone))
+            elif cmd == "/mcp_reload":
+                print(await mcp_reload_flow(service, user=uid, channel="cli"))
             elif cmd == "/memory":
                 print(format_memory_report(await service.memory_report(uid)))
             elif cmd == "/forget":

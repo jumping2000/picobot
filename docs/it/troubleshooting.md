@@ -55,8 +55,13 @@ I messaggi sono riportati come compaiono nel log (`docker compose logs picobot`)
 | `skill '<nome>' gia' installata: usa --force` | Aggiungi `--force` per sostituirla |
 | `Solo un amministratore può installare o rimuovere skill.` | Metti il tuo id in `ADMIN_USER_IDS` (`.env`) e applica con `docker compose up -d` (un semplice `restart` non rilegge `.env`); con la chiave vuota i comandi sono spenti |
 | `il repository risponde con un redirect...` | Da chat git non segue i redirect HTTP: usa l'URL attuale del repository (per esempio `github.com` senza `www.`, o con `.git` alla fine su GitLab) |
-| `MCP: server '<nome>' non disponibile, salto` | Controlla comando/URL; provalo a mano nel container; riavvia dopo le modifiche |
-| `MCP: config non valida` | JSON non valido in `config/mcp_config.json` |
+| `MCP: server '<nome>' non disponibile, salto` | Controlla comando o URL (gli URL devono iniziare con `http://` o `https://`); verifica lo stato con `/mcp` e ricarica dopo una correzione con `/mcp_reload` (il supervisore riprova comunque in automatico con backoff) |
+| `MCP: server '<nome>' config non valida, salto: picobot.<campo>: ...` | Chiave sconosciuta o valore non ammesso nel blocco `picobot` di quel server: correggi il campo indicato in `config/mcp_config.json` e lancia `/mcp_reload` |
+| `MCP: server '<nome>' saltato per collisione sui tool ...` | Due server negli stessi agenti espongono un tool con lo stesso nome (es. `search`): aggiungi `"tool_prefix": "<prefisso>"` o `exclude_tools` nel blocco `picobot` di uno dei due, poi `/mcp_reload` |
+| `MCP: config non valida` | Sintassi JSON non valida in `config/mcp_config.json` |
+| `⚠️ Azione MCP non eseguita: ...` | L'utente ha rifiutato o fatto scadere il bottone di conferma, oppure la richiesta proviene da un canale non abilitato alle conferme MCP (email, schedule, o API senza `"approve_code": true`) |
+| `text brave: HTTP 401/403/429` | Chiave `BRAVE_API_KEY` non valida o quota Brave esaurita: la ricerca ripiega da sola su DuckDuckGo e mette Brave in coda per 24 ore |
+| `news brave: HTTP 400 (OPTION_NOT_IN_PLAN)` | Il piano Brave attivo include LLM Context ma non l'endpoint News: le notizie ripiegano su DuckDuckGo/Bing/Yahoo e Brave resta primo su `web_search` |
 
 ## Scheduler
 
