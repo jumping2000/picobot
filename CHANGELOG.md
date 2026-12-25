@@ -4,6 +4,43 @@ All notable changes to PicoBot are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-25
+
+### Added
+
+- **`extract_from_webpage` deep web extraction tool with Context Firewall** (`Web` in `SimpleTeam` and `Researcher`
+  in `ComplexTeam`): 2-tier fetch keeping raw HTML/Markdown out of the main agent history.
+  - **Level 1 (default)**: `curl_cffi` `AsyncSession` with Chrome TLS impersonation, manual hop-by-hop redirects
+    (`allow_redirects=False`, max 5) with SSRF checks on every hop reusing `web.py`, DNS-rebinding pinning via
+    `CURLOPT_RESOLVE` and `CurlInfo.PRIMARY_IP` verification, streaming `5 MB` cap, overall timeout
+    (`web.web_extract_timeout_s`, default `25 s`), and textual `Content-Type` allowlist (HTML, XHTML, JSON, plain text,
+    XML/RSS/Atom; binaries rejected).
+  - **Level 2 (optional external JS renderer, off by default)**: HTTP client configured via `web.js_renderer_url` and
+    `web.js_renderer_type` (`crawl4ai` `POST /crawl` or `generic` `POST {"url": ...}`) with optional
+    `JS_RENDERER_API_KEY` Bearer token in `.env`; triggered explicitly via `render_js=True` or automatically on HTTP
+    `403`/`429`/`503`, empty SPA shells, and common anti-bot challenge pages. Always validates target and returned
+    redirect URLs against local/private networks.
+- **High-fidelity HTML/JSON/XML extraction pipeline and stateless `WebExtractor` sub-agent**: extracts `<title>`,
+  `<meta name="description">`, and compacted `application/ld+json` structured data before stripping `<script>` tags,
+  resolves relative `<a href>` links to absolute URLs for multi-page drill-down, preserves meaningful `<img alt>`
+  labels (including image-only links), and runs extraction inside a stateless Agno sub-agent (`LLM_EXTRACTOR_MODEL_ID`
+  optional override, falling back to `LLM_MODEL_ID`) with `<pagina>` untrusted-data delimiters, parallel map-reduce
+  above `web.web_extract_chunk_chars` (default `60,000`) up to `web.web_extract_max_chars` (default `240,000`),
+  per-request URL cache and fetch cap (`web.web_extract_max_fetches`, default `6`), and token/duration accounting in
+  `/trace` (`RunCtx.subagent_runs`). `/riassumi <url>` remains unchanged on `trafilatura`.
+- **`WITH_SKILL_DEPS` Docker build argument** (`Dockerfile` and `compose-build.yaml`, default `true`): setting
+  `WITH_SKILL_DEPS=false` skips `deps/*.txt` and `deps/setup.sh` for a slim core image (`688 MB` rootfs / `947 MB` on
+  Docker Desktop) when Office skill packages are not needed.
+
+### Changed
+
+- **Lighter Docker image (no feature loss)**: `picobot` drops from `2.24 GB` (`1,666 MB` rootfs) to `1.61 GB`
+  (`1,174 MB` rootfs) on Docker Desktop while keeping every Office skill library, `pandoc`, `markitdown`, `npx`, `uvx`,
+  `git`, and `curl`. Node.js 20, `npm`, and `npx` are now copied from `node:20-slim` instead of Debian's `nodejs`/`npm`
+  packages (eliminating ~370 apt packages such as `python3.13`, `webpack`, and `libssl-dev`); `UV_COMPILE_BYTECODE=1`
+  is replaced by `PYTHONDONTWRITEBYTECODE=1` (saving ~155 MB of `.pyc` files); `site-packages/**/tests`, `__pycache__`,
+  TypeScript definitions/maps, and duplicate ESM `.mjs` bundles in `react-icons` are pruned inside their install layers.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

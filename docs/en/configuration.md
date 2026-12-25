@@ -43,6 +43,7 @@ in lowercase, as in the tables.
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenAI-compatible endpoint |
 | `LLM_MODEL_ID` | `openai/gpt-4o-mini` | Cheap model: router, SimpleTeam, document summaries, memory |
 | `LLM_STRONG_MODEL_ID` | *(empty)* | Strong model, ComplexTeam only. Empty = `LLM_MODEL_ID` |
+| `LLM_EXTRACTOR_MODEL_ID` | *(empty)* | Optional model for the stateless `WebExtractor` sub-agent (`extract_from_webpage`). Empty = `LLM_MODEL_ID` |
 | `TELEGRAM_BOT_TOKEN` | — | Bot token. Empty = Telegram disabled |
 | `TELEGRAM_ALLOWED_USER_IDS` | — | Comma-separated numeric IDs. Empty = **nobody** (the bot refuses to start) |
 | `ADMIN_USER_IDS` | — | Comma-separated numeric ids allowed to run admin commands on Telegram (`/skill_add`, `/skill_remove`, `/mcp`, `/mcp_reload`, `/selftest`). Empty = commands off for everyone; `ALLOW_ALL_USERS=true` alone makes nobody an admin |
@@ -51,6 +52,7 @@ in lowercase, as in the tables.
 | `AGENTMAIL_API_KEY` | — | AgentMail API key. Email is enabled only with this key **and** `email.inbox_id` |
 | `EMAIL_ALLOWED_SENDERS` | — | Allowed senders, comma-separated `address[:user_id]` (e.g. `io@pippo.com:123456789`); the address is case-insensitive. Without `:user_id` the user_id is the lowercased address. Empty = **no sender allowed**. An entry without `@` or with an empty trailing `:` stops the startup |
 | `BRAVE_API_KEY` | *(empty)* | [Brave Search API](https://brave.com/search/api/) key. When set, Brave is tried first for both web search (LLM Context endpoint) and news search; without a key it is skipped |
+| `JS_RENDERER_API_KEY` | *(empty)* | Optional Bearer token sent to the Level-2 JS renderer endpoint configured in `web.js_renderer_url` |
 
 Three variables that PicoBot does not read from `config.yaml` also stay in `.env`:
 
@@ -103,6 +105,12 @@ Each table is a block. The **Variable** column is the equivalent environment var
 |---|---|---|---|
 | `web.region` | `REGION` | `it-it` | Region of web and news search results (e.g. `it-it`, `us-en`, `gb-en` or `uk-en`, `wt-wt` for worldwide): passed to DDGS engines and mapped to Brave Search `country`/`search_lang` (`uk` → `GB`, `wt-wt` → `ALL`); does not apply to Keenable |
 | `web.brave_max_tokens` | `BRAVE_MAX_TOKENS` | `2048` | Maximum token budget of page excerpts returned by Brave LLM Context per search (`1024`–`32768`) |
+| `web.js_renderer_url` | `JS_RENDERER_URL` | *(empty)* | Optional Level-2 HTTP endpoint for JavaScript rendering (e.g. `http://crawl4ai:11235`). Empty = Level-1 `curl_cffi` fetch only |
+| `web.js_renderer_type` | `JS_RENDERER_TYPE` | `crawl4ai` | JS renderer protocol: `crawl4ai` (`POST /crawl` with `{"urls": [url]}`) or `generic` (`POST {"url": url}`) |
+| `web.web_extract_timeout_s` | `WEB_EXTRACT_TIMEOUT_S` | `25` | Overall fetch timeout per page in `extract_from_webpage`, in seconds (`5`–`120`) |
+| `web.web_extract_chunk_chars` | `WEB_EXTRACT_CHUNK_CHARS` | `60000` | Character threshold below which `WebExtractor` runs a single LLM call (`10000`–`200000`); above it uses parallel map-reduce |
+| `web.web_extract_max_chars` | `WEB_EXTRACT_MAX_CHARS` | `240000` | Hard cap on page characters passed to the `WebExtractor` sub-agent (`20000`–`500000`) |
+| `web.web_extract_max_fetches` | `WEB_EXTRACT_MAX_FETCHES` | `6` | Maximum network fetches per user request made by `extract_from_webpage` (`1`–`30`); cache hits do not count |
 
 ### `code` (generated code)
 

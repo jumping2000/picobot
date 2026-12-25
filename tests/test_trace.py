@@ -98,3 +98,12 @@ def test_last_trace_survives_torn_utf8_and_incomplete_records(tmp_path):
     rec = last_trace(s, "a")
     assert rec["request"] == "perché è così"
     assert "Richiesta: perché è così" in format_trace(rec)
+
+
+def test_build_trace_includes_subagent_runs():
+    ctx = _ctx()
+    ctx.subagent_runs.append({"depth": 2, "agent": "WebExtractor", "duration_s": 0.9, "tokens": 500})
+    rec = build_trace(_out(), text="estrai dati", ctx=ctx, session_id="s1", target="auto", duration_s=2.0)
+    assert rec["tokens"] == 4 + 4 + 2 + 500
+    assert any(n.get("agent") == "WebExtractor" for n in rec["path"])
+    assert "WebExtractor" in format_trace(rec) and "WebExtractor" in summary_line(rec)

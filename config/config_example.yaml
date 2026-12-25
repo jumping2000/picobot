@@ -34,6 +34,12 @@ memory:                             # session, memory and costs
 web:
   region: it-it                     # region of web search results (e.g. it-it, us-en, gb-en, wt-wt)
   brave_max_tokens: 2048            # token budget of page excerpts from Brave LLM Context (1024..32768)
+  js_renderer_url: ""               # optional Level-2 JS renderer endpoint (e.g. http://crawl4ai:11235); empty = off
+  js_renderer_type: crawl4ai        # crawl4ai (POST /crawl) | generic (POST {"url": ...})
+  web_extract_timeout_s: 25         # overall fetch timeout per page, in seconds (5..120)
+  web_extract_chunk_chars: 60000    # below this threshold extraction is a single LLM call (10000..200000)
+  web_extract_max_chars: 240000     # hard cap on page characters passed to map-reduce (20000..500000)
+  web_extract_max_fetches: 6        # max network page fetches per user request (1..30)
 
 code:                               # generated code
   code_timeout_s: 30

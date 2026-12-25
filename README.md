@@ -6,7 +6,7 @@
 
 🇬🇧 English · 🇮🇹 [Italiano](README_IT.md)
 
-[![Version](https://img.shields.io/badge/version-0.10.0-blue)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.11.0-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Agno](https://img.shields.io/badge/Agno-3.x-FF6B35)](https://github.com/agno-agi/agno)
@@ -45,7 +45,7 @@ and runs scheduled tasks with cron.
 | 🔌 **MCP servers** | Any MCP server (stdio or HTTP) with dynamic router catalog, background health check & retry, `/mcp_reload`, and annotation-based confirmations — see [mcp](docs/en/mcp.md) |
 | 🎤 **Voice messages** | Telegram voice notes and audio files transcribed locally (faster-whisper on CPU, Italian and English), then executed like typed text — see [voice](docs/en/voice.md) |
 | 📚 **Summaries** | Documents (PDF, DOCX, TXT, MD, CSV, JSON, LOG; parallel map-reduce above 100,000 characters) and web pages (`/riassumi <link>`) |
-| 🌐 **Up-to-date search** | Agents know today's date and time; web and news search ask one engine at a time (Brave Search API first when `BRAVE_API_KEY` is set, then DuckDuckGo/Keenable/Bing/Yahoo ordered by 24h reliability) and move on only when one finds nothing |
+| 🌐 **Up-to-date search** | Agents know today's date and time; web and news search ask one engine at a time (Brave Search API first when `BRAVE_API_KEY` is set, then DuckDuckGo/Keenable/Bing/Yahoo ordered by 24h reliability), and `extract_from_webpage` extracts targeted data from specific pages through a stateless Context Firewall |
 | 🧠 **Memory & profile** | Memories, structured profile (language, time zone, format, tickers) and entities, private per user |
 | ⏰ **Scheduler** | Recurring tasks, with cron or in plain words ("every weekday at 8am…"); the result goes back to the channel that created them |
 | 🧩 **Skills from chat** | Admins install and remove skills from Telegram or the CLI (`/skill_add <link>`, a `.zip` attachment, `/skill_remove`) |

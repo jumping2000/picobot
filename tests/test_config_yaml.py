@@ -59,6 +59,43 @@ def test_brave_max_tokens_bounds(yaml_cfg):
         Settings()
 
 
+def test_web_extract_settings_and_env_only(yaml_cfg):
+    yaml_cfg(
+        "web:\n"
+        "  js_renderer_url: http://crawl4ai:11235\n"
+        "  js_renderer_type: generic\n"
+        "  web_extract_timeout_s: 40\n"
+        "  web_extract_chunk_chars: 40000\n"
+        "  web_extract_max_chars: 160000\n"
+        "  web_extract_max_fetches: 4\n"
+    )
+    s = Settings()
+    assert s.js_renderer_url == "http://crawl4ai:11235" and s.js_renderer_type == "generic"
+    assert s.web_extract_timeout_s == 40 and s.web_extract_max_fetches == 4
+    assert s.extractor_model_id == s.llm_model_id
+    assert Settings(llm_model_id="cheap/m", llm_extractor_model_id="ext/m").extractor_model_id == "ext/m"
+
+    yaml_cfg("web:\n  js_renderer_type: invalid\n")
+    with pytest.raises(ConfigError, match=re.escape("web.js_renderer_type")):
+        Settings()
+
+    yaml_cfg("web:\n  web_extract_timeout_s: 2\n")
+    with pytest.raises(ConfigError, match=re.escape("web.web_extract_timeout_s")):
+        Settings()
+
+    yaml_cfg("web:\n  web_extract_max_fetches: 0\n")
+    with pytest.raises(ConfigError, match=re.escape("web.web_extract_max_fetches")):
+        Settings()
+
+    yaml_cfg("web:\n  js_renderer_api_key: secret\n")
+    with pytest.raises(ConfigError, match="JS_RENDERER_API_KEY"):
+        Settings()
+
+    yaml_cfg("memory:\n  llm_extractor_model_id: m\n")
+    with pytest.raises(ConfigError, match="LLM_EXTRACTOR_MODEL_ID"):
+        Settings()
+
+
 def test_env_beats_yaml_and_warns(yaml_cfg, monkeypatch, caplog):
     yaml_cfg("memory:\n  history_runs: 10\n")
     monkeypatch.setenv("HISTORY_RUNS", "3")

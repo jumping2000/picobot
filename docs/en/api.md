@@ -24,7 +24,7 @@ and files: use your Telegram ID to share them with Telegram. Missing or invalid 
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.10.0", "mcp": {"configured": 2, "connected": 2}}` — no auth |
+| `GET` | `/health` | `{"status": "ok", "version": "0.11.0", "mcp": {"configured": 2, "connected": 2}}` — no auth |
 | `GET` | `/v1/mcp` | Detailed status of MCP servers (no URLs or secrets) |
 | `POST` | `/v1/chat` | Send a message |
 | `GET` | `/v1/files/{id}` | Download a delivered file (24 h) |

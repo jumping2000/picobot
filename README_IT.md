@@ -6,7 +6,7 @@
 
 🇮🇹 Italiano · 🇬🇧 [English](README.md)
 
-[![Versione](https://img.shields.io/badge/versione-0.10.0-blue)](pyproject.toml)
+[![Versione](https://img.shields.io/badge/versione-0.11.0-blue)](pyproject.toml)
 [![Licenza: MIT](https://img.shields.io/badge/licenza-MIT-yellow)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Agno](https://img.shields.io/badge/Agno-3.x-FF6B35)](https://github.com/agno-agi/agno)
@@ -41,7 +41,7 @@ progetti e le persone ricorrenti, ed esegue task programmati con cron.
 | 🔌 **Server MCP** | Qualsiasi server MCP (stdio o HTTP) con catalogo dinamico nel router, health check e riconnessione in background, `/mcp_reload` e conferma sulle azioni di scrittura — vedi [mcp](docs/it/mcp.md) |
 | 🎤 **Messaggi vocali** | Note vocali e file audio Telegram trascritti in locale (faster-whisper su CPU, italiano e inglese) ed eseguiti come testo scritto — vedi [vocali](docs/it/voice.md) |
 | 📚 **Riassunti** | Documenti (PDF, DOCX, TXT, MD, CSV, JSON, LOG; map-reduce in parallelo oltre 100.000 caratteri) e pagine web (`/riassumi <link>`) |
-| 🌐 **Ricerche aggiornate** | Gli agenti conoscono data e ora correnti; ricerca web e notizie interrogano un motore alla volta (prima Brave Search API se `BRAVE_API_KEY` è configurata, poi DuckDuckGo/Keenable/Bing/Yahoo ordinati per affidabilità nelle ultime 24 ore) e passano al successivo solo se non trova nulla |
+| 🌐 **Ricerche aggiornate** | Gli agenti conoscono data e ora correnti; ricerca web e notizie interrogano un motore alla volta (prima Brave Search API se `BRAVE_API_KEY` è configurata, poi DuckDuckGo/Keenable/Bing/Yahoo ordinati per affidabilità nelle ultime 24 ore), ed `extract_from_webpage` estrae dati mirati dalle pagine web tramite un Context Firewall stateless |
 | 🧠 **Memoria e profilo** | Memorie, profilo strutturato (lingua, fuso, formato, titoli) ed entità, privati per utente |
 | ⏰ **Scheduler** | Task ricorrenti, con cron o a parole ("ogni giorno feriale alle 8…"); l'esito torna sul canale che li ha creati |
 | 🧩 **Skill da chat** | Gli amministratori installano e rimuovono skill da Telegram o dalla CLI (`/skill_add <link>`, uno `.zip` allegato, `/skill_remove`) |

@@ -22,8 +22,8 @@ CONFIG_FILE = Path("config/config.yaml")   # relativo alla cartella di lavoro (/
 # solo in .env: nello YAML sono un errore
 ENV_ONLY = frozenset({
     "openrouter_api_key", "openai_api_key", "openrouter_base_url", "llm_model_id", "llm_strong_model_id",
-    "telegram_bot_token", "telegram_allowed_user_ids", "api_tokens", "cli_user_id", "admin_user_ids",
-    "agentmail_api_key", "email_allowed_senders", "brave_api_key",
+    "llm_extractor_model_id", "telegram_bot_token", "telegram_allowed_user_ids", "api_tokens", "cli_user_id",
+    "admin_user_ids", "agentmail_api_key", "email_allowed_senders", "brave_api_key", "js_renderer_api_key",
 })
 
 BLOCKS: dict[str, tuple[str, ...]] = {
@@ -32,7 +32,11 @@ BLOCKS: dict[str, tuple[str, ...]] = {
     "mcp": ("mcp_health_interval_s", "mcp_retry_max_s"),
     "memory": ("history_runs", "enable_memory", "enable_learning", "enable_session_summaries", "enable_critic",
                "team_max_iterations"),
-    "web": ("region", "brave_max_tokens"),
+    "web": (
+        "region", "brave_max_tokens", "js_renderer_url", "js_renderer_type",
+        "web_extract_timeout_s", "web_extract_chunk_chars", "web_extract_max_chars",
+        "web_extract_max_fetches",
+    ),
     "code": ("code_timeout_s", "code_max_output", "confirm_timeout_s", "code_node_mem_mb", "code_max_runs",
              "node_path", "allow_code"),
     "outputs": ("max_output_mb", "max_output_files", "output_extensions", "outbox_ttl_h"),
@@ -155,6 +159,7 @@ class Settings(BaseSettings):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     llm_model_id: str = "openai/gpt-4o-mini"   # economico: router, specialisti, documenti
     llm_strong_model_id: str = ""              # solo ComplexTeam (vuoto = llm_model_id)
+    llm_extractor_model_id: str = ""           # solo WebExtractor (vuoto = llm_model_id)
 
     # --- Percorsi ---
     data_dir: Path = Path("/app/data")           # DB, stato Telegram (NON visibile al codice generato)
@@ -177,6 +182,13 @@ class Settings(BaseSettings):
     region: str = "it-it"   # regione dei risultati (es. it-it, us-en, gb-en, wt-wt)
     brave_api_key: str = ""   # API Brave Search: vuota = motore Brave saltato
     brave_max_tokens: int = Field(default=2048, ge=1024, le=32768)   # budget di token di estratti Brave LLM Context
+    js_renderer_url: str = ""          # endpoint Livello 2 opzionale (vuoto = spento)
+    js_renderer_type: Literal["crawl4ai", "generic"] = "crawl4ai"
+    js_renderer_api_key: str = ""      # Bearer token opzionale per js_renderer_url (.env)
+    web_extract_timeout_s: int = Field(default=25, ge=5, le=120)
+    web_extract_chunk_chars: int = Field(default=60_000, ge=10_000, le=200_000)
+    web_extract_max_chars: int = Field(default=240_000, ge=20_000, le=500_000)
+    web_extract_max_fetches: int = Field(default=6, ge=1, le=30)
 
     # --- Codice generato ---
     code_timeout_s: int = 30
@@ -295,6 +307,10 @@ class Settings(BaseSettings):
     @property
     def strong_model_id(self) -> str:
         return self.llm_strong_model_id or self.llm_model_id
+
+    @property
+    def extractor_model_id(self) -> str:
+        return self.llm_extractor_model_id or self.llm_model_id
 
     @property
     def token_map(self) -> dict[str, str]:

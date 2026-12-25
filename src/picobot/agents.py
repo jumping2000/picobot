@@ -19,6 +19,7 @@ from .tools.email import make_email_tools
 from .tools.files import make_file_tools, make_text_tools
 from .tools.mcp_guard import make_mcp_guard
 from .tools.sandbox import make_code_tools, make_node_tools, make_skill_script_tools
+from .tools.web_extractor import make_web_extract_tools
 from .tools.websearch import make_web_tools
 
 SIMPLE_BASE_ROLE = (
@@ -104,8 +105,9 @@ def build_finance(s: Settings, db=None) -> Agent:
 def build_web(s: Settings) -> Agent:
     return Agent(
         name="Web",
-        role="Cerca informazioni e notizie aggiornate sul web.",
-        model=make_model(s), tools=make_web_tools(s), instructions=dated(s, [prompts.WEB]), tool_hooks=[log_tool_call],
+        role="Cerca informazioni e notizie aggiornate sul web ed estrae dati mirati dalle pagine.",
+        model=make_model(s), tools=[*make_web_tools(s), *make_web_extract_tools(s)],
+        instructions=dated(s, [prompts.WEB]), tool_hooks=[log_tool_call],
     )
 
 
@@ -170,7 +172,7 @@ def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
     read = make_read_tools(s)
     scripts = make_skill_script_tools(s, registry) if skills is not None else []   # script delle skill nel sandbox
 
-    researcher_base = [*make_web_tools(s)]
+    researcher_base = [*make_web_tools(s), *make_web_extract_tools(s)]
     analyst_base = [_yf(), *make_code_tools(s), *make_node_tools(s), *scripts, *read]
 
     researcher = Agent(

@@ -138,7 +138,10 @@ Registry:
 
 > [!NOTE]
 > L'immagine pronta contiene già le librerie elencate in `deps/` (quelle delle skill di esempio `docx`, `pptx`,
-> `xlsx`). Se una skill richiede altre librerie, aggiungile in `deps/` e usa `compose-build.yaml`.
+> `xlsx`). Se una skill richiede altre librerie, aggiungile in `deps/` e usa `compose-build.yaml`. Se invece non
+> usi le skill Office, con `compose-build.yaml` puoi impostare `WITH_SKILL_DEPS=false` (in `.env` o con
+> `--build-arg WITH_SKILL_DEPS=false`) per ottenere un'immagine leggera da ~950 MB su Docker Desktop (~690 MB reali,
+> contro 1,61 GB / 1,17 GB dell'immagine completa).
 
 ## Esecuzione senza Docker
 

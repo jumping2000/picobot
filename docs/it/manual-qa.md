@@ -1,4 +1,4 @@
-# PicoBot v0.10 — collaudo manuale
+# PicoBot v0.11 — collaudo manuale
 
 🇮🇹 Italiano · 🇬🇧 [English](../en/manual-qa.md) · ⬅️ [Indice](index.md)
 
@@ -111,3 +111,10 @@ skill `docx`, `pptx`, `xlsx` installate in `./skills`; `docker compose up -d` (o
 | 57 | Domanda di sola lettura su un servizio MCP (es. "che temperatura c'è in salotto?" o ricerca nella wiki) | il router delega a `SimpleTeam` → `Integrations`, che risponde usando il tool MCP senza chiedere conferma | |
 | 58 | Azione MCP di scrittura/cancellazione (annotata `destructiveHint: true` o `readOnlyHint: false`), premi **Annulla** e poi ripeti premendo **Conferma** | arriva il bottone `🔌 <server> vuole eseguire ...`; con **Annulla** il tool non parte e compare `⚠️ Azione MCP non eseguita: conferma negata o scaduta.`; con **Conferma** l'azione viene eseguita | |
 | 59 | Spegni un server MCP remoto, attendi ~1 minuto, lancia `/mcp`; riaccendilo, attendi o lancia `/mcp_reload` | `/mcp` passa a `❌` con tempo e prossimo tentativo, poi torna `✅` senza riavviare PicoBot | |
+
+**Estrazione profonda pagine web (`extract_from_webpage`, v0.11)** — prerequisiti: `trace.trace_enabled: true` in `config/config.yaml`.
+
+| # | Prova | Atteso | Esito |
+|---|---|---|---|
+| 60 | Chiedi di estrarre una sezione specifica (con link) da una pagina e-commerce/listino reale, poi lancia `/trace` | risposta compatta con i soli dati richiesti e link assoluti; `/trace` elenca `extract_from_webpage` e il sub-agent `WebExtractor` con token e durata | |
+| 61 | Chiedi di estrarre dati da `http://127.0.0.1:8000/health` | blocco SSRF immediato (`ERRORE_FETCH ... non consentito`) senza leggere l'endpoint locale | |

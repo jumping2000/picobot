@@ -1,6 +1,9 @@
 services:
   picobot:
-    build: .
+    build:
+      context: .
+      args:
+        WITH_SKILL_DEPS: ${WITH_SKILL_DEPS:-true}   # false = immagine leggera senza deps/*.txt (skill Office)
     container_name: picobot-agent
     restart: unless-stopped
     logging:                        # rotazione dei log Docker: al massimo 5 file da 10 MB

@@ -138,7 +138,10 @@ Every GitHub release publishes multi-arch images (linux/amd64, linux/arm64) to G
 
 > [!NOTE]
 > The prebuilt image already contains the libraries listed in `deps/` (those of the sample `docx`, `pptx`, `xlsx`
-> skills). If a skill needs more libraries, add them to `deps/` and use `compose-build.yaml`.
+> skills). If a skill needs more libraries, add them to `deps/` and use `compose-build.yaml`. If you do not use the
+> Office skills, with `compose-build.yaml` you can set `WITH_SKILL_DEPS=false` (in `.env` or via
+> `--build-arg WITH_SKILL_DEPS=false`) to build a slim image (~950 MB on Docker Desktop / ~690 MB unpacked, instead of
+> 1.61 GB / 1.17 GB for the full image).
 
 ## Running without Docker
 

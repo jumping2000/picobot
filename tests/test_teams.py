@@ -141,6 +141,18 @@ def test_web_agents_search_one_engine_at_a_time(s):
     assert not [n.name for n in _tree(r) if any(isinstance(t, WebSearchTools) for t in n.tools or [])]
 
 
+def test_extract_from_webpage_only_on_web_and_researcher(s):
+    """extract_from_webpage e' esposto solo su Web e Researcher e sopravvive a apply_mcp."""
+    from picobot.team import apply_mcp
+
+    r = build_router(s, SkillRegistry(s), doc_flow=build_doc_workflow(s))
+    holders = [n.name for n in _tree(r) if "extract_from_webpage" in names(n)]
+    assert holders == ["Web", "Researcher"]
+    apply_mcp(s, r, SkillRegistry(s), None)
+    holders_after = [n.name for n in _tree(r) if "extract_from_webpage" in names(n)]
+    assert holders_after == ["Web", "Researcher"]
+
+
 def test_every_model_call_sees_todays_date(svc):
     ask(svc, "cerca le notizie di oggi su Stellantis", "dt")
     now = datetime.now(ZoneInfo(svc.s.timezone))

@@ -37,6 +37,8 @@ def build_trace(out, *, text: str, ctx: RunCtx, session_id: str, target: str, du
     path: list[dict] = []
     if out is not None:
         _walk(out, 0, path)
+    if ctx.subagent_runs:
+        path.extend(ctx.subagent_runs)
     status = getattr(out, "status", None)
     rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "user": ctx.user_id,
            "channel": ctx.channel, "session": session_id, "target": target, "request": _cut(text),

@@ -32,7 +32,7 @@ async def _resolve(host: str) -> list[str]:
     return [i[4][0] for i in infos]
 
 
-async def _check_public(url: httpx.URL, what: str = "la pagina") -> None:
+async def _check_public(url: httpx.URL, what: str = "la pagina") -> list[str]:
     try:
         host, shown = url.raw_host.decode("ascii"), url.host   # raw_host: il nome a cui httpx si collega (IDNA2008)
     except UnicodeError:
@@ -48,6 +48,7 @@ async def _check_public(url: httpx.URL, what: str = "la pagina") -> None:
             raise DocumentError(f"Impossibile scaricare {what}: host {shown} sconosciuto.") from None
     if not ips or not all(_is_public(ip) for ip in ips):
         raise DocumentError("Indirizzo non consentito (rete locale o privata).")
+    return ips
 
 
 def _is_public(ip: str) -> bool:
@@ -68,6 +69,24 @@ def _landed_on_public_ip(r: httpx.Response) -> bool:
 
 def _size(n: int) -> str:
     return f"{n // 1024 // 1024} MB" if n >= 1024 * 1024 else f"{n} byte"
+
+
+async def resolve_public_url(url: str, what: str = "la pagina") -> tuple[httpx.URL, list[str]]:
+    """Valida un URL http/https pubblico e ritorna (httpx.URL, lista_ip_pubblici)."""
+    try:
+        target = httpx.URL(url.strip())
+    except (httpx.InvalidURL, UnicodeError):
+        raise DocumentError("Link non valido.") from None
+    ips = await _check_public(target, what)
+    return target, ips
+
+
+def is_public_ip(ip: str) -> bool:
+    return _is_public(ip)
+
+
+def via_proxy(url: httpx.URL) -> bool:
+    return _via_proxy(url)
 
 
 async def check_public_url(url: str) -> None:

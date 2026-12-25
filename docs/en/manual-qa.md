@@ -1,4 +1,4 @@
-# PicoBot v0.10 — manual acceptance checklist
+# PicoBot v0.11 — manual acceptance checklist
 
 🇬🇧 English · 🇮🇹 [Italiano](../it/manual-qa.md) · ⬅️ [Index](index.md)
 
@@ -114,3 +114,10 @@ translation in brackets.
 | 57 | Read-only question on an MCP service (e.g. "what's the living-room temperature?" or a wiki search) | the router delegates to `SimpleTeam` → `Integrations`, which answers using the MCP tool without asking for confirmation | |
 | 58 | Write/destructive MCP action (annotated `destructiveHint: true` or `readOnlyHint: false`), press **Annulla** and then repeat pressing **Conferma** | the `🔌 <server> vuole eseguire ...` button arrives; with **Annulla** the tool does not run and `⚠️ Azione MCP non eseguita: conferma negata o scaduta.` is appended; with **Conferma** the action runs | |
 | 59 | Stop a remote MCP server, wait ~1 minute, run `/mcp`; start it again, wait or run `/mcp_reload` | `/mcp` flips to `❌` with downtime and next retry, then returns to `✅` without restarting PicoBot | |
+
+**Deep web extraction (`extract_from_webpage`, v0.11)** — prerequisites: `trace.trace_enabled: true` in `config/config.yaml`.
+
+| # | Test | Expected | Result |
+|---|---|---|---|
+| 60 | Ask PicoBot to extract a specific section (including links) from a real e-commerce/listing page, then run `/trace` | compact answer containing only the requested data with absolute links; `/trace` lists `extract_from_webpage` and the `WebExtractor` sub-agent with tokens and duration | |
+| 61 | Ask PicoBot to extract data from `http://127.0.0.1:8000/health` | immediate SSRF block (`ERRORE_FETCH ... non consentito`) without reading the local endpoint | |
