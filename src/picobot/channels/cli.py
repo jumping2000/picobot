@@ -10,7 +10,7 @@ from ..scheduler import ScheduleError, code_approval_prompt
 from ..service import PicoBotService
 from ..web import is_url
 from .common import (
-    HELP, add_skill_flow, code_approval_note, format_mcp_status, format_memory_report, format_schedules,
+    HELP, add_skill_flow, code_approval_note, dream_flow, format_mcp_status, format_memory_report, format_schedules,
     mcp_reload_flow, parse_schedule_args, remove_skill_flow, trace_text,
 )
 
@@ -95,6 +95,8 @@ async def run_cli(s: Settings, service: PicoBotService) -> None:
                 print(await mcp_reload_flow(service, user=uid, channel="cli"))
             elif cmd == "/memory":
                 print(format_memory_report(await service.memory_report(uid)))
+            elif cmd == "/dream":
+                print(await dream_flow(service, arg, user=uid, channel="cli"))
             elif cmd == "/forget":
                 if (await _ainput("Cancellare TUTTA la memoria? [y/N] ")).strip().lower() in {"y", "s", "si", "yes"}:
                     await service.forget(uid)

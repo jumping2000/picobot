@@ -43,12 +43,12 @@ I canali non toccano mai Agno direttamente: parlano con `PicoBotService`
 Router (Team coordinate, modello ECONOMICO; sessione, memorie, profilo ed entita' IN SCRITTURA)
  |- risponde da solo a conversazione e domande generali ...... 1 chiamata LLM
  |- summarize_document -> workflow DocSummary (documento caricato, modello economico)
- |- SimpleTeam (modello economico; profilo in sola lettura)
- |    |- Web           ricerca web e notizie (Brave + DDGS + Keenable, un motore alla volta)
+ |- SimpleTeam (modello economico; memorie, profilo ed entità in sola lettura + `search_entities`)
+ |    |- Web           ricerca web e notizie (Brave + DDGS + Keenable, un motore alla volta) + estrazione pagine
  |    |- Finance       yfinance (vede i titoli seguiti)
  |    |- Coder         programmi Python (con conferma), file di testo, consegna file
  |    '- Integrations  servizi MCP collegati (creato quando almeno un server abilitato copre simple o all)
- '- ComplexTeam (modello FORTE per tutti i membri; skill; MCP su Researcher e Analyst; profilo in sola lettura)
+ '- ComplexTeam (modello FORTE per tutti i membri; `share_member_interactions=True`; loop Critic ≤ `team_max_iterations`; skill; MCP su Researcher e Analyst; memorie, profilo ed entità in sola lettura + `search_entities`)
       |- Researcher  ricerca web approfondita e servizi MCP
       |- Analyst     ragiona, analizza, calcola (codice, yfinance, MCP); passa il materiale al Writer
       |- Writer      scrive e produce il risultato finale (testo; Word/PowerPoint/Excel con codice) e lo consegna
@@ -60,11 +60,11 @@ Router (Team coordinate, modello ECONOMICO; sessione, memorie, profilo ed entita
 | Agente | Tool |
 |---|---|
 | Router | `summarize_document`, memoria (`add_memory`…), `update_profile`, `remember_about` |
-| Web | `web_search`, `search_news` (Brave + DDGS + Keenable a cascata, vedi sotto) |
+| Web | `web_search`, `search_news` (Brave + DDGS + Keenable a cascata, vedi sotto), `extract_from_webpage` |
 | Finance | yfinance (prezzo, info società, storico, raccomandazioni analisti, news) |
 | Coder | `save_python_file`, `run_python`, `save_text_file`, `deliver_file` |
 | Integrations | Tool dei server MCP con `scope` `simple` o `all` (protetti da `mcp_guard`) |
-| Researcher | `web_search`, `search_news`, MCP (`scope` `complex` o `all`), skill |
+| Researcher | `web_search`, `search_news`, `extract_from_webpage`, MCP (`scope` `complex` o `all`), skill |
 | Analyst | yfinance, `save_python_file`, `run_python`, `run_node`, `read_document`, MCP (`scope` `complex` o `all`), skill — **niente** `deliver_file` |
 | Writer | `save_text_file`, `save_python_file`, `run_python`, `run_node`, `deliver_file`, `read_document`, skill |
 | Critic | skill (niente codice né MCP) |
@@ -95,6 +95,21 @@ L'Analyst non può consegnare file per scelta: prepara il contenuto, il Writer p
   nella finestra vale `1.0`, quindi dopo 24 ore uno caduto viene riprovato. I tentativi restano 7 giorni nella tabella
   `picobot_search_log` di `picobot.db`; per vedere chi risponde:
   `SELECT category, engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY category, engine`.
+- **Estrazione profonda di pagine web (`extract_from_webpage`)** ([`tools/web_extractor.py`](../../src/picobot/tools/web_extractor.py)).
+  Disponibile su `Web` e `Researcher`, scarica una pagina specifica con fetch a due livelli: **Livello 1** (default)
+  via `curl_cffi` con TLS impersonation di Chrome, redirect hop-by-hop validati contro la rete locale/privata
+  (riusa [`web.py`](../../src/picobot/web.py)), pinning DNS anti-rebinding (`CURLOPT_RESOLVE` + `PRIMARY_IP`),
+  tetto streaming di 5 MB e allowlist `Content-Type` testuali; **Livello 2** (opzionale, spento se
+  `web.js_renderer_url` è vuoto) verso un renderer HTTP esterno (`crawl4ai` `POST /crawl` o `generic`), invocato
+  con `render_js=True` o automaticamente su HTTP `403`/`429`/`503`, gusci SPA vuoti o pagine challenge. Prima
+  della conversione `markdownify`, la pipeline estrae `<title>`, `<meta description>` e `application/ld+json`,
+  risolve i link relativi in URL assoluti per eventuale drill-down multi-pagina e conserva gli attributi `alt`
+  significativi delle immagini. L'estrazione avviene in un sub-agent Agno stateless (`WebExtractor`, senza tool né
+  memoria, su `LLM_EXTRACTOR_MODEL_ID` o `LLM_MODEL_ID`) con delimitatori `<pagina>` (`DATO NON FIDATO`): una
+  singola chiamata sotto `web.web_extract_chunk_chars` (60.000), oppure map-reduce parallelo (max 4) fino a
+  `web.web_extract_max_chars` (240.000). `RunCtx` mantiene cache per URL, tetto fetch per richiesta
+  (`web.web_extract_max_fetches`, default 6) e registra token/durata in `/trace`. `/riassumi <url>` resta
+  deterministico su `trafilatura`.
 - **Ticker Yahoo.** Finance e Analyst hanno nelle istruzioni i simboli dei principali indici (FTSE MIB =
   `FTSEMIB.MI`, S&P 500 = `^GSPC`, DAX = `^GDAXI`…), i suffissi di borsa (`.MI`, `.DE`, `.PA`, `.L`, `.AS`) e la
   regola di non provare simboli a caso quando uno non viene trovato.
@@ -160,7 +175,8 @@ L'estrazione del testo è deterministica (nessun LLM). I PDF scansionati senza l
 | `team.py` | Costruzione del router |
 | `agents.py` | SimpleTeam, ComplexTeam e i loro membri |
 | `prompts.py` | Tutte le istruzioni degli agenti (solo testo) |
-| `storage.py` | DB SQLite, memory manager, LearningMachine (profilo + entità) |
+| `storage.py` | DB SQLite, memory manager, LearningMachine (profilo + entità), contesto read-only e `search_entities` |
+| `dream.py` | Motore Auto Dream (consolidamento notturno su SQLite, snapshot lossless, guardia anti-wipe e undo) |
 | `skills.py`, `skills_cli.py` | Registro delle skill con ricarica a caldo; CLI di amministrazione e installazione (anche da chat) |
 | `mcp_registry.py`, `mcp_loader.py` | Registro e supervisore MCP (connect, health check, retry con backoff, `/mcp_reload`); wrapper legacy |
 | `scheduler.py` | Task cron (APScheduler + SQLite) |
@@ -168,5 +184,5 @@ L'estrazione del testo è deterministica (nessun LLM). I PDF scansionati senza l
 | `web.py` | Download di pagine e file con i controlli anti rete locale (`/riassumi <link>`, `/skill_add`) |
 | `trace.py`, `stt.py` | Traccia delle richieste (`/trace`); client del servizio di trascrizione |
 | `tools/sandbox.py`, `tools/mcp_guard.py`, `tools/files.py`, `tools/documents.py` | Esecuzione codice, conferma e controllo guasti MCP, consegna file, tool sui documenti |
-| `tools/websearch.py`, `tools/schedule.py` | Ricerca web a cascata, motori ordinati per affidabilità; task programmati chiesti a parole |
+| `tools/websearch.py`, `tools/web_extractor.py`, `tools/schedule.py` | Ricerca web a cascata ordinata per affidabilità; estrazione profonda pagine web con Context Firewall; task programmati chiesti a parole |
 | `channels/telegram.py`, `cli.py`, `api.py`, `common.py` | Canali e funzioni condivise |

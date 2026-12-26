@@ -8,6 +8,7 @@ from agno.memory import MemoryManager
 from agno.session import SessionSummaryManager
 
 from .config import Settings
+from .context import get_ctx
 from .models import make_model
 from .prompts import MEMORY_CAPTURE
 
@@ -52,6 +53,54 @@ def make_learning(s: Settings, db: SqliteDb) -> LearningMachine:
 def make_learning_view(s: Settings, db: SqliteDb) -> LearningMachine:
     """Stessi dati in SOLA LETTURA (leader dei team, Finance). Chi la usa deve avere anche `db`."""
     return _learning(s, db, write=False)
+
+
+def make_leader_context_kw(s: Settings, db: SqliteDb | None) -> dict:
+    """Contesto memoria/profilo/entita' in SOLA LETTURA per i leader di SimpleTeam e ComplexTeam."""
+    if db is None or (not s.enable_memory and not s.enable_learning):
+        return {}
+    kw: dict = {"db": db}
+    if s.enable_memory:
+        kw.update(
+            memory_manager=make_memory_manager(s, db),
+            add_memories_to_context=True,
+            enable_agentic_memory=False,
+            update_memory_on_run=False,
+        )
+    if s.enable_learning:
+        kw.update(
+            learning=make_learning_view(s, db),
+            add_learnings_to_context=True,
+        )
+    return kw
+
+
+def make_entity_lookup_tools(s: Settings, db: SqliteDb | None) -> list:
+    """Tool read-only `search_entities` per i leader dei team (cerca anche entita' archiviate se `query` e' data)."""
+    if db is None or not s.enable_learning:
+        return []
+    store = make_learning_view(s, db).entity_memory_store
+
+    async def search_entities(query: str = "", entity_type: str = "") -> str:
+        """Cerca in sola lettura tra le entita' dell'utente (progetti, persone, temi), incluse quelle archiviate
+        quando `query` e' valorizzata.
+
+        Args:
+            query: testo da cercare nel nome, alias, descrizione o fatti dell'entita' (vuoto = elenco attive).
+            entity_type: filtro opzionale sul tipo (es. project, person, company, topic).
+        """
+        ctx = get_ctx()
+        if ctx is None or not ctx.user_id:
+            return "Nessun contesto utente attivo."
+        return await store.asearch_entities(
+            query=query,
+            entity_type=entity_type,
+            user_id=ctx.user_id,
+            namespace="user",
+            limit=10,
+        )
+
+    return [search_entities]
 
 
 def make_summary_manager(s: Settings) -> SessionSummaryManager:

@@ -110,6 +110,13 @@ Limits of installing from chat:
 ## Known limits
 
 > [!WARNING]
+> - **Web extraction (`extract_from_webpage`).** Level 1 (`curl_cffi`) validates every redirect hop against
+>   private/local IPs, pins DNS resolution via `CURLOPT_RESOLVE`, verifies `PRIMARY_IP`, caps streaming at 5 MB,
+>   and isolates page text inside the stateless `WebExtractor` sub-agent within `<pagina>` untrusted-data tags
+>   (mitigation against prompt injection, not a hard guarantee). If you enable an external Level-2 JS renderer
+>   (`web.js_renderer_url`), PicoBot can only check the initial URL and the returned final URL: intermediate
+>   redirects and XHR sub-requests happen inside the external browser, so **always isolate the renderer
+>   container/host from private and LAN networks**.
 > - Generated code has **unrestricted network access**.
 > - It runs as the same user as the bot, so it **can read `data/`** (database, Telegram state, outbox).
 > - Analyst and Writer are not isolated from each other.
@@ -136,4 +143,5 @@ Limits of installing from chat:
 - [ ] Never commit `.env` (it is in `.gitignore`).
 - [ ] Review `config/mcp_config.json`: trusted servers, `exclude_tools`/`include_tools` to trim exposure, and `"unannotated": "confirm"` (or `"confirm": "all"`) on write-capable servers that omit MCP annotations.
 - [ ] Use `approve_code: true` only for requests you trust.
+- [ ] If you configure `web.js_renderer_url`, isolate the external JS renderer from private/LAN networks and protect it with `JS_RENDERER_API_KEY`.
 - [ ] Restrict outbound network from the container at the Docker/firewall level if you need it.

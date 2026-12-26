@@ -26,7 +26,7 @@ from ..tools.sandbox import _execute
 from ..web import is_url
 from .common import (
     HELP, MCP_ADMIN_OFF, MCP_ADMIN_ONLY, SKILL_ADMIN_OFF, SKILL_ADMIN_ONLY, add_skill_flow, code_approval_note,
-    format_mcp_status, format_memory_report, format_schedules, mcp_reload_flow, parse_schedule_args,
+    dream_flow, format_mcp_status, format_memory_report, format_schedules, mcp_reload_flow, parse_schedule_args,
     remove_skill_flow, split_text, trace_text,
 )
 from .tg_format import send_formatted
@@ -215,6 +215,16 @@ class TelegramGateway:
             return
         await send_safe(update, format_memory_report(await self.service.memory_report(str(update.effective_user.id))),
                         self.s.reply_format)
+
+    async def on_dream(self, update, ctx):
+        if not self.authorized(update):
+            return
+        arg = " ".join(ctx.args or [])
+        text = await self._with_typing(
+            ctx, update.effective_chat.id,
+            dream_flow(self.service, arg, user=str(update.effective_user.id), channel="telegram"),
+        )
+        await send_safe(update, text, self.s.reply_format)
 
     async def on_forget(self, update, ctx):
         if not self.authorized(update):
@@ -526,6 +536,7 @@ def build_application(s: Settings, service: PicoBotService) -> tuple[Application
     app.add_handler(CommandHandler(["start", "help"], gw.on_help))
     app.add_handler(CommandHandler("new", gw.on_new))
     app.add_handler(CommandHandler("memory", gw.on_memory))
+    app.add_handler(CommandHandler("dream", gw.on_dream))
     app.add_handler(CommandHandler("forget", gw.on_forget))
     app.add_handler(CommandHandler("schedule", gw.on_schedule))
     app.add_handler(CommandHandler("schedules", gw.on_schedules))

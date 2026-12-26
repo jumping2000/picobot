@@ -43,6 +43,8 @@ blocchi e chiavi si scrivono in minuscolo, come nelle tabelle.
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Endpoint compatibile OpenAI |
 | `LLM_MODEL_ID` | `openai/gpt-4o-mini` | Modello economico: router, SimpleTeam, riassunti, memoria |
 | `LLM_STRONG_MODEL_ID` | *(vuoto)* | Modello forte, solo ComplexTeam. Vuoto = `LLM_MODEL_ID` |
+| `LLM_EXTRACTOR_MODEL_ID` | *(vuoto)* | Modello opzionale per il sub-agent stateless `WebExtractor` (`extract_from_webpage`). Vuoto = `LLM_MODEL_ID` |
+| `LLM_DREAM_MODEL_ID` | *(vuoto)* | Modello opzionale per Auto Dream (`dream.py`). Vuoto = `LLM_STRONG_MODEL_ID` (poi `LLM_MODEL_ID`) |
 | `TELEGRAM_BOT_TOKEN` | — | Token del bot. Vuoto = Telegram disattivato |
 | `TELEGRAM_ALLOWED_USER_IDS` | — | Id numerici separati da virgola. Vuoto = **nessuno** (il bot non parte) |
 | `ADMIN_USER_IDS` | — | Id numerici separati da virgola abilitati ai comandi di amministrazione su Telegram (`/skill_add`, `/skill_remove`, `/mcp`, `/mcp_reload`, `/selftest`). Vuoto = comandi spenti per tutti; `ALLOW_ALL_USERS=true` da solo non rende admin nessuno |
@@ -51,6 +53,7 @@ blocchi e chiavi si scrivono in minuscolo, come nelle tabelle.
 | `AGENTMAIL_API_KEY` | — | Chiave API di AgentMail. L'email è attiva solo con questa chiave **e** `email.inbox_id` |
 | `EMAIL_ALLOWED_SENDERS` | — | Mittenti ammessi, `indirizzo[:user_id]` separati da virgola (es. `io@pippo.com:123456789`); l'indirizzo non distingue maiuscole. Senza `:user_id` lo user_id è l'indirizzo in minuscolo. Vuoto = **nessun mittente**. Una voce senza `@` o con `:` finale vuoto impedisce l'avvio |
 | `BRAVE_API_KEY` | *(vuota)* | Chiave di [Brave Search API](https://brave.com/search/api/). Quando è impostata, Brave è il primo motore provato sia per la ricerca web (endpoint LLM Context) sia per le notizie; senza chiave viene saltato |
+| `JS_RENDERER_API_KEY` | *(vuota)* | Token Bearer opzionale inviato all'endpoint di rendering JS configurato in `web.js_renderer_url` |
 
 Restano in `.env` anche tre variabili che PicoBot non legge da `config.yaml`:
 
@@ -91,11 +94,29 @@ Ogni tabella è un blocco. La colonna **Variabile** è il nome della variabile d
 | Chiave | Variabile | Default | Descrizione |
 |---|---|---|---|
 | `memory.history_runs` | `HISTORY_RUNS` | `6` | Run precedenti inclusi nel contesto del router |
+| `memory.history_max_tool_calls` | `HISTORY_MAX_TOOL_CALLS` | `0` | Risultati di tool call passati mantenuti nello storico del router (`0` = solo testo user/assistant, evita gonfiamento token e imitazione di errori) |
 | `memory.enable_memory` | `ENABLE_MEMORY` | `true` | Memorie a lungo termine (agentic: il router decide quando salvare) |
 | `memory.enable_learning` | `ENABLE_LEARNING` | `true` | Profilo strutturato ed entità |
 | `memory.enable_session_summaries` | `ENABLE_SESSION_SUMMARIES` | `false` | Riassunti di sessione: **+1 chiamata LLM per run** |
 | `memory.enable_critic` | `ENABLE_CRITIC` | `true` | Aggiunge il Critic al ComplexTeam |
-| `memory.team_max_iterations` | `TEAM_MAX_ITERATIONS` | `3` | Definita ma non usata dal codice attuale |
+| `memory.team_max_iterations` | `TEAM_MAX_ITERATIONS` | `3` | Round massimi di revisione col Critic e budget deleghe dei team (`1`–`10`) |
+| `memory.agent_max_tool_calls` | `AGENT_MAX_TOOL_CALLS` | `12` | Numero massimo di tool call per singolo agente membro (`2`–`40`; Critic limitato a max `4`) |
+| `memory.compress_tool_results` | `COMPRESS_TOOL_RESULTS` | `false` | Comprime i vecchi risultati tool nei leader dei team usando il modello economico |
+
+### `dream` (consolidamento notturno della memoria — Auto Dream)
+
+| Chiave | Variabile | Default | Descrizione |
+|---|---|---|---|
+| `dream.enable_dream` | `ENABLE_DREAM` | `true` | Abilita il consolidamento notturno e `/dream` |
+| `dream.dream_cron` | `DREAM_CRON` | `"30 3 * * *"` | Espressione cron a 5 campi nel fuso `scheduler.timezone` |
+| `dream.dream_min_hours` | `DREAM_MIN_HOURS` | `20` | Ore minime dall'ultimo Dream automatico (`1`–`720`) |
+| `dream.dream_min_runs` | `DREAM_MIN_RUNS` | `3` | Turni conversazionali minimi in attesa per il ciclo automatico (`1`–`200`) |
+| `dream.dream_idle_min` | `DREAM_IDLE_MIN` | `30` | Minuti minimi di inattività dell'utente prima del ciclo automatico (`0`–`1440`) |
+| `dream.dream_max_memories` | `DREAM_MAX_MEMORIES` | `20` | Tetto massimo di memorie atomiche consolidate per utente (`5`–`100`) |
+| `dream.dream_chunk_chars` | `DREAM_CHUNK_CHARS` | `60000` | Soglia caratteri oltre la quale i transcript usano map-reduce parallelo (`10000`–`200000`) |
+| `dream.dream_history_keep` | `DREAM_HISTORY_KEEP` | `5` | Numero massimo di snapshot pre-Dream conservati per utente per `/dream undo` (`1`–`30`) |
+| `dream.dream_cooldown_s` | `DREAM_COOLDOWN_S` | `300` | Cooldown tra invocazioni manuali di `/dream` o `/dream dry` (`0`–`3600`) |
+| `dream.dream_notify` | `DREAM_NOTIFY` | `false` | Se `true`, invia su Telegram il diff al termine di un consolidamento automatico con modifiche |
 
 ### `web`
 
@@ -103,6 +124,12 @@ Ogni tabella è un blocco. La colonna **Variabile** è il nome della variabile d
 |---|---|---|---|
 | `web.region` | `REGION` | `it-it` | Regione dei risultati della ricerca web e notizie (es. `it-it`, `us-en`, `gb-en` o `uk-en`, `wt-wt` per ricerca globale): vale per i motori DDGS e viene tradotta nei parametri `country`/`search_lang` di Brave Search (`uk` → `GB`, `wt-wt` → `ALL`); non si applica a Keenable |
 | `web.brave_max_tokens` | `BRAVE_MAX_TOKENS` | `2048` | Budget massimo di token di estratti di pagina restituiti da Brave LLM Context per singola ricerca (`1024`–`32768`) |
+| `web.js_renderer_url` | `JS_RENDERER_URL` | *(vuota)* | Endpoint HTTP opzionale di Livello 2 per rendering JavaScript (es. `http://crawl4ai:11235`). Vuoto = solo fetch Livello 1 (`curl_cffi`) |
+| `web.js_renderer_type` | `JS_RENDERER_TYPE` | `crawl4ai` | Protocollo del renderer JS: `crawl4ai` (`POST /crawl` con `{"urls": [url]}`) oppure `generic` (`POST {"url": url}`) |
+| `web.web_extract_timeout_s` | `WEB_EXTRACT_TIMEOUT_S` | `25` | Timeout complessivo di fetch per pagina in `extract_from_webpage`, in secondi (`5`–`120`) |
+| `web.web_extract_chunk_chars` | `WEB_EXTRACT_CHUNK_CHARS` | `60000` | Soglia caratteri sotto la quale `WebExtractor` esegue una sola chiamata LLM (`10000`–`200000`); oltre usa map-reduce parallelo |
+| `web.web_extract_max_chars` | `WEB_EXTRACT_MAX_CHARS` | `240000` | Tetto massimo di caratteri della pagina passati al sub-agent `WebExtractor` (`20000`–`500000`) |
+| `web.web_extract_max_fetches` | `WEB_EXTRACT_MAX_FETCHES` | `6` | Numero massimo di download di rete per richiesta effettuati da `extract_from_webpage` (`1`–`30`); gli hit in cache non consumano quota |
 
 ### `code` (codice generato)
 

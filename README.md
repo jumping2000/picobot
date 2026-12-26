@@ -6,7 +6,7 @@
 
 🇬🇧 English · 🇮🇹 [Italiano](README_IT.md)
 
-[![Version](https://img.shields.io/badge/version-0.10.0-blue)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.11.2-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Agno](https://img.shields.io/badge/Agno-3.x-FF6B35)](https://github.com/agno-agi/agno)
@@ -45,12 +45,12 @@ and runs scheduled tasks with cron.
 | 🔌 **MCP servers** | Any MCP server (stdio or HTTP) with dynamic router catalog, background health check & retry, `/mcp_reload`, and annotation-based confirmations — see [mcp](docs/en/mcp.md) |
 | 🎤 **Voice messages** | Telegram voice notes and audio files transcribed locally (faster-whisper on CPU, Italian and English), then executed like typed text — see [voice](docs/en/voice.md) |
 | 📚 **Summaries** | Documents (PDF, DOCX, TXT, MD, CSV, JSON, LOG; parallel map-reduce above 100,000 characters) and web pages (`/riassumi <link>`) |
-| 🌐 **Up-to-date search** | Agents know today's date and time; web and news search ask one engine at a time (Brave Search API first when `BRAVE_API_KEY` is set, then DuckDuckGo/Keenable/Bing/Yahoo ordered by 24h reliability) and move on only when one finds nothing |
-| 🧠 **Memory & profile** | Memories, structured profile (language, time zone, format, tickers) and entities, private per user |
+| 🌐 **Up-to-date search** | Agents know today's date and time; web and news search ask one engine at a time (Brave Search API first when `BRAVE_API_KEY` is set, then DuckDuckGo/Keenable/Bing/Yahoo ordered by 24h reliability), and `extract_from_webpage` extracts targeted data from specific pages through a stateless Context Firewall |
+| 🧠 **Memory & Auto Dream** | Memories, structured profile (language, time zone, format, tickers) and entities private per user, read-only across team leaders (+ `search_entities`), with nightly sleep-time consolidation on SQLite, anti-wipe guard and `/dream [dry\|status\|undo]` — see [memory](docs/en/memory.md) |
 | ⏰ **Scheduler** | Recurring tasks, with cron or in plain words ("every weekday at 8am…"); the result goes back to the channel that created them |
 | 🧩 **Skills from chat** | Admins install and remove skills from Telegram or the CLI (`/skill_add <link>`, a `.zip` attachment, `/skill_remove`) |
 | ⚙️ **YAML configuration** | Secrets in `.env`, everything else in `config/config.yaml`, split into blocks and checked at startup |
-| 🔎 **Request trace** | Optional: `/trace` shows which teams, agents and tools your last request went through |
+| 🔎 **Request trace** | Optional: `/trace` shows teams, agents, tools, soft errors, `reasoning_tokens` and `SessionSummary` cost for your last request |
 | 🛡️ **Human-in-the-loop** | Generated code always runs **after your confirmation**, in a separate, resource-limited process |
 | ✉️ **Email channel** | PicoBot has its own [AgentMail](https://agentmail.to) inbox: mail from allowed senders is answered in the same thread, documents in and files out, and it can send mail with `send_email` — see [channels](docs/en/channels.md) |
 | 💬 **Three channels** | Telegram (confirm buttons), interactive CLI, REST API with bearer tokens and optional TLS |
@@ -62,11 +62,11 @@ flowchart TD
     U([User: Telegram · CLI · API]) --> R{{"Router<br/>cheap model<br/>session, memory, profile (write)"}}
     R -- "chat, general questions<br/>(1 LLM call)" --> U
     R -- summarize_document --> W["DocSummary workflow<br/>extract → map (>100k chars) → reduce"]
-    R --> S["SimpleTeam · cheap model<br/>+ MCP (Integrations)"]
-    R --> C["ComplexTeam · strong model<br/>skills + MCP"]
+    R --> S["SimpleTeam · cheap model<br/>+ MCP (Integrations) · read-only memory"]
+    R --> C["ComplexTeam · strong model<br/>skills + MCP · Critic loop"]
     S --> S1[Web] & S2[Finance] & S3[Coder] & S4[Integrations]
     C --> C1[Researcher] & C2[Analyst] & C3[Writer] & C4[Critic]
-    SCH[["Scheduler (cron, SQLite)"]] -. same prompts .-> R
+    SCH[["Scheduler (cron, SQLite)<br/>+ Auto Dream nightly"]] -. same prompts .-> R
 ```
 
 More details in [docs/en/architecture.md](docs/en/architecture.md).

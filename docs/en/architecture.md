@@ -44,12 +44,12 @@ scheduler.
 Router (coordinate team, CHEAP model; session, memories, profile and entities in WRITE mode)
  |- answers chat and general questions by itself ................ 1 LLM call
  |- summarize_document -> DocSummary workflow (uploaded document, cheap model)
- |- SimpleTeam (cheap model; profile read-only)
- |    |- Web           web and news search (Brave + DDGS + Keenable, one engine at a time)
+ |- SimpleTeam (cheap model; memories, profile and entities read-only + `search_entities`)
+ |    |- Web           web and news search (Brave + DDGS + Keenable, one engine at a time) + page extraction
  |    |- Finance       yfinance (sees the tickers you follow)
  |    |- Coder         Python programs (with confirmation), text files, file delivery
  |    '- Integrations  connected MCP services (created when at least one enabled server targets simple or all)
- '- ComplexTeam (STRONG model for every member; skills; MCP on Researcher and Analyst; profile read-only)
+ '- ComplexTeam (STRONG model for every member; `share_member_interactions=True`; Critic loop ≤ `team_max_iterations`; skills; MCP on Researcher and Analyst; memories, profile and entities read-only + `search_entities`)
       |- Researcher  in-depth web research and MCP services
       |- Analyst     reasons, analyses, computes (code, yfinance, MCP); hands material to the Writer
       |- Writer      writes and produces the final result (text; Word/PowerPoint/Excel with code) and delivers it
@@ -61,11 +61,11 @@ Router (coordinate team, CHEAP model; session, memories, profile and entities in
 | Agent | Tools |
 |---|---|
 | Router | `summarize_document`, memory (`add_memory`…), `update_profile`, `remember_about` |
-| Web | `web_search`, `search_news` (Brave + DDGS + Keenable in cascade, see below) |
+| Web | `web_search`, `search_news` (Brave + DDGS + Keenable in cascade, see below), `extract_from_webpage` |
 | Finance | yfinance (price, company info, history, analyst recommendations, news) |
 | Coder | `save_python_file`, `run_python`, `save_text_file`, `deliver_file` |
 | Integrations | Tools of MCP servers with `scope` `simple` or `all` (guarded by `mcp_guard`) |
-| Researcher | `web_search`, `search_news`, MCP (`scope` `complex` or `all`), skills |
+| Researcher | `web_search`, `search_news`, `extract_from_webpage`, MCP (`scope` `complex` or `all`), skills |
 | Analyst | yfinance, `save_python_file`, `run_python`, `run_node`, `read_document`, MCP (`scope` `complex` or `all`), skills — **no** `deliver_file` |
 | Writer | `save_text_file`, `save_python_file`, `run_python`, `run_node`, `deliver_file`, `read_document`, skills |
 | Critic | skills (no code, no MCP) |
@@ -96,6 +96,21 @@ The Analyst cannot deliver files on purpose: it prepares the content, the Writer
   in the window counts as `1.0`, so after 24 hours a fallen engine is tried again. Attempts are kept for 7 days in the
   `picobot_search_log` table of `picobot.db`; to see who answers:
   `SELECT category, engine, COUNT(*), AVG(ok) FROM picobot_search_log GROUP BY category, engine`.
+- **Deep web page extraction (`extract_from_webpage`)** ([`tools/web_extractor.py`](../../src/picobot/tools/web_extractor.py)).
+  Available on `Web` and `Researcher`, it fetches a target page using a 2-tier strategy: **Level 1** (default)
+  via `curl_cffi` with Chrome TLS impersonation, hop-by-hop redirects validated against local/private networks
+  (reusing [`web.py`](../../src/picobot/web.py)), anti-DNS-rebinding pinning (`CURLOPT_RESOLVE` + `PRIMARY_IP`),
+  a 5 MB streaming cap, and a textual `Content-Type` allowlist; **Level 2** (optional, disabled when
+  `web.js_renderer_url` is empty) calling an external HTTP renderer (`crawl4ai` `POST /crawl` or `generic`),
+  triggered with `render_js=True` or automatically on HTTP `403`/`429`/`503`, empty SPA shells, and anti-bot
+  challenges. Before `markdownify` conversion, the pipeline extracts `<title>`, `<meta description>`, and
+  `application/ld+json`, resolves relative links to absolute URLs for multi-page drill-down, and preserves
+  meaningful image `alt` labels. Extraction runs inside a stateless Agno sub-agent (`WebExtractor`, no tools or
+  memory, using `LLM_EXTRACTOR_MODEL_ID` or `LLM_MODEL_ID`) with `<pagina>` untrusted-data delimiters: one call
+  below `web.web_extract_chunk_chars` (60,000), or parallel map-reduce (concurrency 4) up to
+  `web.web_extract_max_chars` (240,000). `RunCtx` keeps a per-request URL cache, fetch cap
+  (`web.web_extract_max_fetches`, default 6), and records token/duration stats in `/trace`. `/riassumi <url>`
+  remains deterministic on `trafilatura`.
 - **Yahoo tickers.** Finance and Analyst have in their instructions the symbols of the main indices (FTSE MIB =
   `FTSEMIB.MI`, S&P 500 = `^GSPC`, DAX = `^GDAXI`…), the exchange suffixes (`.MI`, `.DE`, `.PA`, `.L`, `.AS`) and
   the rule not to try symbols at random when one is not found.
@@ -160,7 +175,8 @@ Text extraction is deterministic (no LLM). Scanned PDFs without a text layer are
 | `team.py` | Router construction |
 | `agents.py` | SimpleTeam, ComplexTeam and their members |
 | `prompts.py` | All agent instructions (text only) |
-| `storage.py` | SQLite DB, memory manager, LearningMachine (profile + entities) |
+| `storage.py` | SQLite DB, memory manager, LearningMachine (profile + entities), read-only leader context and `search_entities` |
+| `dream.py` | Auto Dream engine (nightly SQLite consolidation, lossless snapshot, anti-wipe guard and undo) |
 | `skills.py`, `skills_cli.py` | Skill registry with hot reload; admin CLI and installation (also from chat) |
 | `mcp_registry.py`, `mcp_loader.py` | MCP registry and supervisor (connect, health check, backoff retry, `/mcp_reload`); legacy wrapper |
 | `scheduler.py` | Cron tasks (APScheduler + SQLite) |
@@ -168,5 +184,5 @@ Text extraction is deterministic (no LLM). Scanned PDFs without a text layer are
 | `web.py` | Page and file downloads with the local-network checks (`/riassumi <link>`, `/skill_add`) |
 | `trace.py`, `stt.py` | Request trace (`/trace`); transcription service client |
 | `tools/sandbox.py`, `tools/mcp_guard.py`, `tools/files.py`, `tools/documents.py` | Code execution, MCP confirmation & failure tracking, file delivery, document tools |
-| `tools/websearch.py`, `tools/schedule.py` | Cascading web search, engines sorted by reliability; scheduled tasks requested in plain words |
+| `tools/websearch.py`, `tools/web_extractor.py`, `tools/schedule.py` | Cascading web search ordered by reliability; deep web extraction with Context Firewall; scheduled tasks requested in plain words |
 | `channels/telegram.py`, `cli.py`, `api.py`, `common.py` | Channels and shared helpers |

@@ -1,5 +1,6 @@
 """Canale API REST (FastAPI) con bearer token. Token -> user_id (memoria separata per utente)."""
 import asyncio
+import dataclasses
 import hmac
 import logging
 import re
@@ -16,6 +17,7 @@ from .. import __version__
 from ..config import Settings
 from ..context import RunCtx
 from ..documents import SUPPORTED, DocumentError
+from ..dream import DreamCooldownError, DreamUndoError
 from ..scheduler import ScheduleError
 from ..service import PicoBotService
 from ..tools.files import find_output, purge_outbox, store_outputs
@@ -51,6 +53,10 @@ class ScheduleIn(BaseModel):
     cron: str = Field(max_length=100)
     prompt: str = Field(min_length=1, max_length=1000)
     approve_code: bool = False
+
+
+class DreamIn(BaseModel):
+    dry_run: bool = False
 
 
 def create_app(s: Settings, service: PicoBotService) -> FastAPI:
@@ -164,13 +170,40 @@ def create_app(s: Settings, service: PicoBotService) -> FastAPI:
     async def get_memory(user: User):
         r = await service.memory_report(user)
         return {"memories": r.memories, "profile": r.profile,
-                "entities": [{"name": n, "type": t, "description": d} for n, t, d in r.entities]}
+                "entities": [{"name": n, "type": t, "description": d} for n, t, d in r.entities],
+                "archived_entities": r.archived_entities}
 
     @app.delete("/v1/memory", status_code=204)
     async def delete_memory(user: User, confirm: bool = False):
         if not confirm:
             raise HTTPException(400, "Passa ?confirm=true per cancellare tutta la memoria")
         await service.forget(user)
+
+    @app.get("/v1/dream")
+    async def get_dream(user: User):
+        return dataclasses.asdict(await service.dream_status(user))
+
+    @app.post("/v1/dream")
+    async def post_dream(user: User, body: DreamIn | None = None):
+        if not s.enable_dream:
+            raise HTTPException(409, "Auto Dream disabilitato")
+        dry_run = bool(body.dry_run) if body is not None else False
+        try:
+            out = await service.dream_run(user, dry_run=dry_run)
+        except DreamCooldownError as e:
+            raise HTTPException(429, str(e))
+        except Exception:
+            logger.exception("Errore /v1/dream")
+            raise HTTPException(500, "Errore interno")
+        return dataclasses.asdict(out)
+
+    @app.post("/v1/dream/undo")
+    async def post_dream_undo(user: User):
+        try:
+            detail = await service.dream_undo(user)
+        except DreamUndoError as e:
+            raise HTTPException(404, str(e))
+        return {"status": "restored", "detail": detail}
 
     @app.get("/v1/schedules")
     async def list_schedules(user: User):

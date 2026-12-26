@@ -141,6 +141,10 @@ uv run picobot skills deps --write    # le aggiunge a deps/*.txt (non installa n
 docker compose -f compose-build.yaml up -d --build   # l'immagine pronta di compose.yaml non le contiene
 ```
 
+Se non usi le skill Office né librerie personalizzate in `deps/`, puoi saltare l'intero blocco impostando
+`WITH_SKILL_DEPS=false` in `.env` (oppure `docker compose -f compose-build.yaml build --build-arg WITH_SKILL_DEPS=false`):
+l'immagine scende da `1,61 GB` (`1,17 GB` reali) a `947 MB` (`688 MB` reali) mantenendo `node`/`npx`, `uv`/`uvx`, `git` e `curl`.
+
 Il confronto avviene per nome del pacchetto, non per versione.
 
 ## Skill Office di esempio

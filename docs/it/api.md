@@ -24,13 +24,16 @@ schedule e file: usa il tuo id Telegram per condividerli con Telegram. Token man
 
 | Metodo | Percorso | Descrizione |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.10.0", "mcp": {"configured": 2, "connected": 2}}` — senza autenticazione |
+| `GET` | `/health` | `{"status": "ok", "version": "0.11.2", "mcp": {"configured": 2, "connected": 2}}` — senza autenticazione |
 | `GET` | `/v1/mcp` | Stato dettagliato dei server MCP (senza URL o segreti) |
 | `POST` | `/v1/chat` | Invia un messaggio |
 | `GET` | `/v1/files/{id}` | Scarica un file consegnato (24 h) |
 | `POST` | `/v1/summarize` | Riassume un documento caricato o una pagina web (form) |
-| `GET` | `/v1/memory` | Memorie, profilo, entità |
-| `DELETE` | `/v1/memory?confirm=true` | Cancella memorie, profilo, entità |
+| `GET` | `/v1/memory` | Memorie, profilo, entità e conteggio archiviate |
+| `DELETE` | `/v1/memory?confirm=true` | Cancella memorie, profilo, entità e storico Dream |
+| `GET` | `/v1/dream` | Stato Auto Dream, turni in attesa e ultimo diff |
+| `POST` | `/v1/dream` | Esegue consolidamento (`{"dry_run": true}` per anteprima; `429` in cooldown) |
+| `POST` | `/v1/dream/undo` | Ripristina l'ultimo snapshot pre-Dream (`404` se assente) |
 | `GET` | `/v1/schedules` | Elenco dei task |
 | `POST` | `/v1/schedules` | Crea un task |
 | `DELETE` | `/v1/schedules/{id}` | Elimina un task |
@@ -150,7 +153,9 @@ Ogni voce di `GET /v1/schedules` contiene `id`, `cron`, `prompt`, `approve_code`
 |---|---|
 | `400` | `DELETE /v1/memory` senza `?confirm=true` |
 | `401` | Token mancante o non valido |
-| `404` | File o schedule non trovato (o non tuo) |
+| `404` | File, schedule o snapshot Dream non trovato (o non tuo) |
+| `409` | `POST /v1/dream` con Auto Dream disabilitato |
+| `429` | `POST /v1/dream` durante il cooldown (`dream.dream_cooldown_s`) |
 | `413` | Upload oltre `MAX_UPLOAD_MB` |
 | `415` | Formato del documento non supportato |
 | `422` | Errore di validazione, cron non valido, intervallo troppo breve, limite di schedule, documento illeggibile |

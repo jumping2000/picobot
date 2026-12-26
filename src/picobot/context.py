@@ -42,6 +42,9 @@ class RunCtx:
     document_name: str = ""
     target: str = ""                   # dove consegnare gli esiti degli schedule (chat Telegram); vuoto = user_id
     notices: list[str] = field(default_factory=list)   # avvisi fissi per l'utente (es. codice non eseguito), aggiunti alla risposta
+    web_fetches: int = 0               # pagine scaricate da extract_from_webpage in questa richiesta
+    web_cache: dict[tuple[str, bool], tuple[str, str, str, bool]] = field(default_factory=dict)
+    subagent_runs: list[dict] = field(default_factory=list)   # run di sub-agent interni ai tool (es. WebExtractor)
     req_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])   # nei log: raggruppa le righe di una richiesta
 
     @property

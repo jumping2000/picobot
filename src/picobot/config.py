@@ -8,11 +8,12 @@ import re
 from collections.abc import Hashable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
+from apscheduler.triggers.cron import CronTrigger
 from dotenv import dotenv_values
-from pydantic import Field, TypeAdapter, ValidationError, field_validator
+from pydantic import AfterValidator, Field, TypeAdapter, ValidationError, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -22,17 +23,26 @@ CONFIG_FILE = Path("config/config.yaml")   # relativo alla cartella di lavoro (/
 # solo in .env: nello YAML sono un errore
 ENV_ONLY = frozenset({
     "openrouter_api_key", "openai_api_key", "openrouter_base_url", "llm_model_id", "llm_strong_model_id",
-    "telegram_bot_token", "telegram_allowed_user_ids", "api_tokens", "cli_user_id", "admin_user_ids",
-    "agentmail_api_key", "email_allowed_senders", "brave_api_key",
+    "llm_extractor_model_id", "llm_dream_model_id", "telegram_bot_token", "telegram_allowed_user_ids", "api_tokens", "cli_user_id",
+    "admin_user_ids", "agentmail_api_key", "email_allowed_senders", "brave_api_key", "js_renderer_api_key",
 })
 
 BLOCKS: dict[str, tuple[str, ...]] = {
     "telegram": ("allow_all_users", "reply_format"),
     "paths": ("data_dir", "workspace_dir", "mcp_config_path"),
     "mcp": ("mcp_health_interval_s", "mcp_retry_max_s"),
-    "memory": ("history_runs", "enable_memory", "enable_learning", "enable_session_summaries", "enable_critic",
-               "team_max_iterations"),
-    "web": ("region", "brave_max_tokens"),
+    "memory": ("history_runs", "history_max_tool_calls", "enable_memory", "enable_learning",
+               "enable_session_summaries", "enable_critic", "team_max_iterations", "agent_max_tool_calls",
+               "compress_tool_results"),
+    "dream": (
+        "enable_dream", "dream_cron", "dream_min_hours", "dream_min_runs", "dream_idle_min",
+        "dream_max_memories", "dream_chunk_chars", "dream_history_keep", "dream_cooldown_s", "dream_notify",
+    ),
+    "web": (
+        "region", "brave_max_tokens", "js_renderer_url", "js_renderer_type",
+        "web_extract_timeout_s", "web_extract_chunk_chars", "web_extract_max_chars",
+        "web_extract_max_fetches",
+    ),
     "code": ("code_timeout_s", "code_max_output", "confirm_timeout_s", "code_node_mem_mb", "code_max_runs",
              "node_path", "allow_code"),
     "outputs": ("max_output_mb", "max_output_files", "output_extensions", "outbox_ttl_h"),
@@ -138,6 +148,15 @@ class YamlBlocksSource(PydanticBaseSettingsSource):
         return out
 
 
+def _validate_dream_cron(v: str) -> str:
+    raw = v.strip()
+    try:
+        CronTrigger.from_crontab(raw)
+    except ValueError as e:
+        raise ValueError(f"cron non valido ({raw!r}): usa 5 campi 'min ora giorno mese giorno_sett'") from e
+    return raw
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -155,6 +174,8 @@ class Settings(BaseSettings):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     llm_model_id: str = "openai/gpt-4o-mini"   # economico: router, specialisti, documenti
     llm_strong_model_id: str = ""              # solo ComplexTeam (vuoto = llm_model_id)
+    llm_extractor_model_id: str = ""           # solo WebExtractor (vuoto = llm_model_id)
+    llm_dream_model_id: str = ""               # solo Auto Dream (vuoto = strong_model_id, poi llm_model_id)
 
     # --- Percorsi ---
     data_dir: Path = Path("/app/data")           # DB, stato Telegram (NON visibile al codice generato)
@@ -167,16 +188,38 @@ class Settings(BaseSettings):
 
     # --- Sessione / memoria / costi ---
     history_runs: int = 6
+    history_max_tool_calls: int = Field(default=0, ge=0, le=50)
     enable_memory: bool = True
     enable_learning: bool = True
     enable_session_summaries: bool = False   # +1 chiamata LLM per run: off di default
     enable_critic: bool = True
-    team_max_iterations: int = 3
+    team_max_iterations: int = Field(default=3, ge=1, le=10)
+    agent_max_tool_calls: int = Field(default=12, ge=2, le=40)
+    compress_tool_results: bool = False
+
+    # --- Dream (consolidamento notturno della memoria) ---
+    enable_dream: bool = True
+    dream_cron: Annotated[str, AfterValidator(_validate_dream_cron)] = "30 3 * * *"
+    dream_min_hours: int = Field(default=20, ge=1, le=720)
+    dream_min_runs: int = Field(default=3, ge=1, le=200)
+    dream_idle_min: int = Field(default=30, ge=0, le=1440)
+    dream_max_memories: int = Field(default=20, ge=5, le=100)
+    dream_chunk_chars: int = Field(default=60_000, ge=10_000, le=200_000)
+    dream_history_keep: int = Field(default=5, ge=1, le=30)
+    dream_cooldown_s: int = Field(default=300, ge=0, le=3600)
+    dream_notify: bool = False
 
     # --- Ricerca web ---
     region: str = "it-it"   # regione dei risultati (es. it-it, us-en, gb-en, wt-wt)
     brave_api_key: str = ""   # API Brave Search: vuota = motore Brave saltato
     brave_max_tokens: int = Field(default=2048, ge=1024, le=32768)   # budget di token di estratti Brave LLM Context
+    js_renderer_url: str = ""          # endpoint Livello 2 opzionale (vuoto = spento)
+    js_renderer_type: Literal["crawl4ai", "generic"] = "crawl4ai"
+    js_renderer_api_key: str = ""      # Bearer token opzionale per js_renderer_url (.env)
+    web_extract_timeout_s: int = Field(default=25, ge=5, le=120)
+    web_extract_chunk_chars: int = Field(default=60_000, ge=10_000, le=200_000)
+    web_extract_max_chars: int = Field(default=240_000, ge=20_000, le=500_000)
+    web_extract_max_fetches: int = Field(default=6, ge=1, le=30)
 
     # --- Codice generato ---
     code_timeout_s: int = 30
@@ -295,6 +338,14 @@ class Settings(BaseSettings):
     @property
     def strong_model_id(self) -> str:
         return self.llm_strong_model_id or self.llm_model_id
+
+    @property
+    def extractor_model_id(self) -> str:
+        return self.llm_extractor_model_id or self.llm_model_id
+
+    @property
+    def dream_model_id(self) -> str:
+        return self.llm_dream_model_id or self.strong_model_id
 
     @property
     def token_map(self) -> dict[str, str]:

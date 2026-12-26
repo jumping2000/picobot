@@ -25,15 +25,36 @@ mcp:                                # MCP servers supervisor (server definitions
 
 memory:                             # session, memory and costs
   history_runs: 6
+  history_max_tool_calls: 0         # past tool-call results kept in router history (0 = keep user/assistant text only)
   enable_memory: true
   enable_learning: true
   enable_session_summaries: false   # +1 LLM call per run: off by default
   enable_critic: true
-  team_max_iterations: 3
+  team_max_iterations: 3            # revision cycles / team delegation budget (1..10)
+  agent_max_tool_calls: 12          # max tool calls per single member agent (2..40)
+  compress_tool_results: false      # compress old tool results in team leaders using cheap model
+
+dream:                              # nightly sleep-time memory consolidation (Auto Dream)
+  enable_dream: true
+  dream_cron: "30 3 * * *"          # 5-field cron in scheduler.timezone
+  dream_min_hours: 20               # min hours since last automatic dream (1..720)
+  dream_min_runs: 3                 # min new conversational turns since last dream (1..200)
+  dream_idle_min: 30                # min user idle minutes before automatic dream (0..1440)
+  dream_max_memories: 20            # hard cap on consolidated user memories (5..100)
+  dream_chunk_chars: 60000          # map-reduce threshold for gathered transcripts (10000..200000)
+  dream_history_keep: 5             # max pre-dream snapshots kept per user for undo (1..30)
+  dream_cooldown_s: 300             # cooldown between manual /dream or /dream dry runs (0..3600)
+  dream_notify: false               # true = send a Telegram summary after automatic consolidation
 
 web:
   region: it-it                     # region of web search results (e.g. it-it, us-en, gb-en, wt-wt)
   brave_max_tokens: 2048            # token budget of page excerpts from Brave LLM Context (1024..32768)
+  js_renderer_url: ""               # optional Level-2 JS renderer endpoint (e.g. http://crawl4ai:11235); empty = off
+  js_renderer_type: crawl4ai        # crawl4ai (POST /crawl) | generic (POST {"url": ...})
+  web_extract_timeout_s: 25         # overall fetch timeout per page, in seconds (5..120)
+  web_extract_chunk_chars: 60000    # below this threshold extraction is a single LLM call (10000..200000)
+  web_extract_max_chars: 240000     # hard cap on page characters passed to map-reduce (20000..500000)
+  web_extract_max_fetches: 6        # max network page fetches per user request (1..30)
 
 code:                               # generated code
   code_timeout_s: 30

@@ -59,6 +59,43 @@ def test_brave_max_tokens_bounds(yaml_cfg):
         Settings()
 
 
+def test_web_extract_settings_and_env_only(yaml_cfg):
+    yaml_cfg(
+        "web:\n"
+        "  js_renderer_url: http://crawl4ai:11235\n"
+        "  js_renderer_type: generic\n"
+        "  web_extract_timeout_s: 40\n"
+        "  web_extract_chunk_chars: 40000\n"
+        "  web_extract_max_chars: 160000\n"
+        "  web_extract_max_fetches: 4\n"
+    )
+    s = Settings()
+    assert s.js_renderer_url == "http://crawl4ai:11235" and s.js_renderer_type == "generic"
+    assert s.web_extract_timeout_s == 40 and s.web_extract_max_fetches == 4
+    assert s.extractor_model_id == s.llm_model_id
+    assert Settings(llm_model_id="cheap/m", llm_extractor_model_id="ext/m").extractor_model_id == "ext/m"
+
+    yaml_cfg("web:\n  js_renderer_type: invalid\n")
+    with pytest.raises(ConfigError, match=re.escape("web.js_renderer_type")):
+        Settings()
+
+    yaml_cfg("web:\n  web_extract_timeout_s: 2\n")
+    with pytest.raises(ConfigError, match=re.escape("web.web_extract_timeout_s")):
+        Settings()
+
+    yaml_cfg("web:\n  web_extract_max_fetches: 0\n")
+    with pytest.raises(ConfigError, match=re.escape("web.web_extract_max_fetches")):
+        Settings()
+
+    yaml_cfg("web:\n  js_renderer_api_key: secret\n")
+    with pytest.raises(ConfigError, match="JS_RENDERER_API_KEY"):
+        Settings()
+
+    yaml_cfg("memory:\n  llm_extractor_model_id: m\n")
+    with pytest.raises(ConfigError, match="LLM_EXTRACTOR_MODEL_ID"):
+        Settings()
+
+
 def test_env_beats_yaml_and_warns(yaml_cfg, monkeypatch, caplog):
     yaml_cfg("memory:\n  history_runs: 10\n")
     monkeypatch.setenv("HISTORY_RUNS", "3")
@@ -370,3 +407,54 @@ def test_email_enabled(yaml_cfg):
     assert not Settings(agentmail_api_key="k").email_enabled
     assert not Settings(inbox_id="picobot@pippo.com").email_enabled
     assert Settings(agentmail_api_key="k", inbox_id="picobot@pippo.com").email_enabled
+
+
+def test_dream_block_and_model_fallback(yaml_cfg):
+    yaml_cfg(
+        "memory:\n"
+        "  team_max_iterations: 4\n"
+        "  agent_max_tool_calls: 15\n"
+        "  compress_tool_results: true\n"
+        "dream:\n"
+        "  enable_dream: false\n"
+        "  dream_cron: \"0 4 * * *\"\n"
+        "  dream_min_hours: 12\n"
+        "  dream_min_runs: 5\n"
+        "  dream_idle_min: 45\n"
+        "  dream_max_memories: 30\n"
+        "  dream_chunk_chars: 50000\n"
+        "  dream_history_keep: 8\n"
+        "  dream_cooldown_s: 120\n"
+        "  dream_notify: true\n"
+    )
+    s = Settings()
+    assert s.team_max_iterations == 4 and s.agent_max_tool_calls == 15 and s.compress_tool_results is True
+    assert s.enable_dream is False and s.dream_cron == "0 4 * * *" and s.dream_min_hours == 12
+    assert s.dream_min_runs == 5 and s.dream_idle_min == 45 and s.dream_max_memories == 30
+    assert s.dream_chunk_chars == 50000 and s.dream_history_keep == 8
+    assert s.dream_cooldown_s == 120 and s.dream_notify is True
+
+    # Fallback chain: llm_dream_model_id -> llm_strong_model_id -> llm_model_id
+    assert Settings(llm_model_id="cheap/m").dream_model_id == "cheap/m"
+    assert Settings(llm_model_id="cheap/m", llm_strong_model_id="strong/m").dream_model_id == "strong/m"
+    assert Settings(
+        llm_model_id="cheap/m", llm_strong_model_id="strong/m", llm_dream_model_id="dream/m"
+    ).dream_model_id == "dream/m"
+
+    yaml_cfg("dream:\n  dream_cron: \"not a cron\"\n")
+    with pytest.raises(ConfigError, match=re.escape("dream.dream_cron")):
+        Settings()
+
+    yaml_cfg("dream:\n  llm_dream_model_id: x\n")
+    with pytest.raises(ConfigError, match="LLM_DREAM_MODEL_ID"):
+        Settings()
+
+    yaml_cfg("dream:\n  dream_max_memories: 2\n")
+    with pytest.raises(ConfigError, match=re.escape("dream.dream_max_memories")):
+        Settings()
+
+    yaml_cfg("memory:\n  history_max_tool_calls: 3\n")
+    assert Settings().history_max_tool_calls == 3
+    yaml_cfg("memory:\n  history_max_tool_calls: 99\n")
+    with pytest.raises(ConfigError, match=re.escape("memory.history_max_tool_calls")):
+        Settings()

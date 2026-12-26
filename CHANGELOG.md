@@ -4,6 +4,107 @@ All notable changes to PicoBot are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.2] - 2026-12-26
+
+### Added
+
+- **Deterministic delegation guard (`src/picobot/tools/delegation_guard.py`)**: mounted as the outermost
+  `tool_hooks` entry on the router (`PicoBot`), `SimpleTeam`, and `ComplexTeam`. Automatically normalizes invalid
+  `delegate_task_to_member` IDs (inner member names such as `"Web"`/`"Researcher"` redirected to
+  `"simpleteam"`/`"complexteam"`, case mismatches, qualified prefixes, and close typos like `"simpletam"`),
+  eliminating wasted LLM retry rounds while mutating Agno's live `self.arguments` dict in place.
+- **`memory.history_max_tool_calls`** (default `0`, range `0`–`50`): passed as `max_tool_calls_from_history` on
+  the router to drop bloated historical tool payloads while keeping past `user`/`assistant` turns, cutting token
+  usage and preventing few-shot imitation of past delegation errors.
+
+### Changed
+
+- **Cleaner prompts for delegation and structured results**: updated `ROUTER`, `SIMPLE_LEADER`, and `WEB` prompts
+  to specify exact lowercase team IDs (`simpleteam`/`complexteam`) and forward structured tables returned by tools
+  directly without redundant preambles.
+- **Improved `/trace` observability (`src/picobot/trace.py`)**: now flags soft tool errors (`Member with ID ... not
+  found in the team`, `ERRORE_FETCH`, `CONTENUTO_INSUFFICIENTE`, `LIMITE_RAGGIUNTO`, `Rifiutato:`) with
+  `[ERRORE]`, reports `reasoning_tokens` when present, and splits `session_summary_model` tokens into a dedicated
+  `SessionSummary` node without double-counting totals.
+- **`.env.example` note on `LLM_EXTRACTOR_MODEL_ID`**: recommends a fast non-reasoning model when `LLM_MODEL_ID` is a
+  reasoning/thinking model.
+
+### Fixed
+
+- **Less DOM boilerplate in `WebExtractor` (`src/picobot/tools/web_extractor.py`)**: `_clean_html` now strips
+  known cookie/consent banners (Cookiebot, OneTrust, Iubenda, Complianz, generic cookie/GDPR banners while never
+  removing `html`/`body`/`main`/`article`), `[hidden]` elements, truly empty `<a>` links (preserving image-only
+  links with meaningful `alt` text), and consecutive duplicate Markdown navigation-link lines.
+
+## [0.11.1] - 2026-12-26
+
+### Added
+
+- **Auto Dream sleep-time memory consolidation (`src/picobot/dream.py`)**: 100% SQLite-based nightly consolidation
+  isolated per `user_id` with no external tools (no network, code execution, MCP or email). Runs via an APScheduler
+  system job (`dream.dream_cron`, default `30 3 * * *`) gated by `dream.dream_min_hours`, `dream.dream_min_runs`
+  and `dream.dream_idle_min` (optional Telegram summary with `dream.dream_notify: true`).
+  - Recovers blind-spot facts from completed top-level `agno_runs` (including `/simple`, `/complex`, `/riassumi`
+    and email; excluding `sched-*` runs), stripping raw tool payloads and using parallel map-reduce above
+    `dream.dream_chunk_chars`.
+  - Runs a stateless `Dreamer` agent (`LLM_DREAM_MODEL_ID` optional override, falling back to `LLM_STRONG_MODEL_ID`
+    → `LLM_MODEL_ID`) returning a Pydantic-validated `DreamPlan` JSON with deduplication, conflict resolution
+    (*recency wins*), `YYYY-MM-DD` date anchoring, hard caps (`dream.dream_max_memories`), anti-wipe safety guard
+    (aborts if `0` memories returned when `≥ 4` exist), and rich `EntityMemory` updates (`aliases`, `facts`,
+    `events`, `relationships`, `archived_at`).
+  - Saves lossless pre-Dream SQLite snapshots (`picobot_dream_runs`, keeping the newest `dream.dream_history_keep`
+    per user) with `/dream [dry|status|undo]` (Telegram/CLI, cooldown `dream.dream_cooldown_s`), REST endpoints
+    `GET /v1/dream`, `POST /v1/dream` (`429` on cooldown, `409` if disabled), `POST /v1/dream/undo` (`404` if none),
+    `archived_entities` in `GET /v1/memory`, and full cleanup on `/forget`.
+- **Read-only `search_entities` lookup tool**: exposed on `SimpleTeam` and `ComplexTeam` leaders to query
+  non-expanded or archived entities in the user's private namespace.
+
+### Changed
+
+- **Shared read-only 3-layer memory visibility**: `SimpleTeam` and `ComplexTeam` leaders now read `agno_memories`
+  alongside `PicoProfile` and `EntityMemory` in read-only mode (no extra LLM calls or write tools outside the router).
+- **Controlled daytime agentic loops (`TeamMode.coordinate`)**: wired `memory.team_max_iterations` into router/team
+  `tool_call_limit` budgets, added `memory.agent_max_tool_calls` (Critic capped at `4`) and optional
+  `memory.compress_tool_results`, enabled `share_member_interactions=True` on `ComplexTeam`, and added a bounded
+  `Critic` revision loop (`[DATI/ANALISI]` / `[TESTO/FORMATO]`).
+
+## [0.11.0] - 2026-12-25
+
+### Added
+
+- **`extract_from_webpage` deep web extraction tool with Context Firewall** (`Web` in `SimpleTeam` and `Researcher`
+  in `ComplexTeam`): 2-tier fetch keeping raw HTML/Markdown out of the main agent history.
+  - **Level 1 (default)**: `curl_cffi` `AsyncSession` with Chrome TLS impersonation, manual hop-by-hop redirects
+    (`allow_redirects=False`, max 5) with SSRF checks on every hop reusing `web.py`, DNS-rebinding pinning via
+    `CURLOPT_RESOLVE` and `CurlInfo.PRIMARY_IP` verification, streaming `5 MB` cap, overall timeout
+    (`web.web_extract_timeout_s`, default `25 s`), and textual `Content-Type` allowlist (HTML, XHTML, JSON, plain text,
+    XML/RSS/Atom; binaries rejected).
+  - **Level 2 (optional external JS renderer, off by default)**: HTTP client configured via `web.js_renderer_url` and
+    `web.js_renderer_type` (`crawl4ai` `POST /crawl` or `generic` `POST {"url": ...}`) with optional
+    `JS_RENDERER_API_KEY` Bearer token in `.env`; triggered explicitly via `render_js=True` or automatically on HTTP
+    `403`/`429`/`503`, empty SPA shells, and common anti-bot challenge pages. Always validates target and returned
+    redirect URLs against local/private networks.
+- **High-fidelity HTML/JSON/XML extraction pipeline and stateless `WebExtractor` sub-agent**: extracts `<title>`,
+  `<meta name="description">`, and compacted `application/ld+json` structured data before stripping `<script>` tags,
+  resolves relative `<a href>` links to absolute URLs for multi-page drill-down, preserves meaningful `<img alt>`
+  labels (including image-only links), and runs extraction inside a stateless Agno sub-agent (`LLM_EXTRACTOR_MODEL_ID`
+  optional override, falling back to `LLM_MODEL_ID`) with `<pagina>` untrusted-data delimiters, parallel map-reduce
+  above `web.web_extract_chunk_chars` (default `60,000`) up to `web.web_extract_max_chars` (default `240,000`),
+  per-request URL cache and fetch cap (`web.web_extract_max_fetches`, default `6`), and token/duration accounting in
+  `/trace` (`RunCtx.subagent_runs`). `/riassumi <url>` remains unchanged on `trafilatura`.
+- **`WITH_SKILL_DEPS` Docker build argument** (`Dockerfile` and `compose-build.yaml`, default `true`): setting
+  `WITH_SKILL_DEPS=false` skips `deps/*.txt` and `deps/setup.sh` for a slim core image (`688 MB` rootfs / `947 MB` on
+  Docker Desktop) when Office skill packages are not needed.
+
+### Changed
+
+- **Lighter Docker image (no feature loss)**: `picobot` drops from `2.24 GB` (`1,666 MB` rootfs) to `1.61 GB`
+  (`1,174 MB` rootfs) on Docker Desktop while keeping every Office skill library, `pandoc`, `markitdown`, `npx`, `uvx`,
+  `git`, and `curl`. Node.js 20, `npm`, and `npx` are now copied from `node:20-slim` instead of Debian's `nodejs`/`npm`
+  packages (eliminating ~370 apt packages such as `python3.13`, `webpack`, and `libssl-dev`); `UV_COMPILE_BYTECODE=1`
+  is replaced by `PYTHONDONTWRITEBYTECODE=1` (saving ~155 MB of `.pyc` files); `site-packages/**/tests`, `__pycache__`,
+  TypeScript definitions/maps, and duplicate ESM `.mjs` bundles in `react-icons` are pruned inside their install layers.
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

@@ -3,7 +3,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from agno.agent import Agent
+from agno.compression.manager import CompressionManager
 from agno.team import Team
+from agno.team._messages import get_member_id
 from agno.team.mode import TeamMode
 from agno.tools.yfinance import YFinanceTools
 
@@ -13,12 +15,14 @@ from .logs import log_tool_call
 from .mcp_registry import McpRegistry
 from .models import make_model
 from .skills import SkillRegistry
-from .storage import make_learning_view
+from .storage import make_entity_lookup_tools, make_leader_context_kw, make_learning_view
+from .tools.delegation_guard import make_delegation_guard
 from .tools.documents import make_read_tools
 from .tools.email import make_email_tools
 from .tools.files import make_file_tools, make_text_tools
 from .tools.mcp_guard import make_mcp_guard
 from .tools.sandbox import make_code_tools, make_node_tools, make_skill_script_tools
+from .tools.web_extractor import make_web_extract_tools
 from .tools.websearch import make_web_tools
 
 SIMPLE_BASE_ROLE = (
@@ -59,7 +63,15 @@ def dated(s: Settings, instructions: list[str]):
 
 def _view(s: Settings, db) -> dict:
     """Profilo ed entita' in sola lettura: Agno inizializza il learning solo se l'agente ha anche `db`."""
-    return {"db": db, "learning": make_learning_view(s, db), "add_learnings_to_context": True} if db is not None else {}
+    if db is None or not s.enable_learning:
+        return {}
+    return {"db": db, "learning": make_learning_view(s, db), "add_learnings_to_context": True}
+
+
+def _compression_kw(s: Settings) -> dict:
+    if not s.compress_tool_results:
+        return {}
+    return {"compress_tool_results": True, "compression_manager": CompressionManager(model=make_model(s))}
 
 
 def coerce_mcp(s: Settings, mcp: McpRegistry | list | None = None, mcp_tools: list | None = None) -> McpRegistry | None:
@@ -97,6 +109,7 @@ def build_finance(s: Settings, db=None) -> Agent:
         name="Finance",
         role="Quotazioni, storico prezzi, fondamentali e news di titoli/ETF/crypto via yfinance.",
         model=make_model(s), tools=[_yf()], instructions=dated(s, [prompts.FINANCE]), **_view(s, db),
+        tool_call_limit=s.agent_max_tool_calls,
         tool_hooks=[log_tool_call],
     )
 
@@ -104,8 +117,10 @@ def build_finance(s: Settings, db=None) -> Agent:
 def build_web(s: Settings) -> Agent:
     return Agent(
         name="Web",
-        role="Cerca informazioni e notizie aggiornate sul web.",
-        model=make_model(s), tools=make_web_tools(s), instructions=dated(s, [prompts.WEB]), tool_hooks=[log_tool_call],
+        role="Cerca informazioni e notizie aggiornate sul web ed estrae dati mirati dalle pagine.",
+        model=make_model(s), tools=[*make_web_tools(s), *make_web_extract_tools(s)],
+        instructions=dated(s, [prompts.WEB]), tool_call_limit=s.agent_max_tool_calls,
+        tool_hooks=[log_tool_call],
     )
 
 
@@ -119,7 +134,8 @@ def build_coder(s: Settings, mailbox=None, record_mail=None) -> Agent:
         role="Scrive piccoli programmi Python (eseguiti solo con conferma umana) e file di testo; consegna i file.",
         model=make_model(s),
         tools=[*make_code_tools(s), *make_text_tools(s), *make_file_tools(s), *_mail(s, mailbox, record_mail)],
-        instructions=dated(s, [prompts.CODER]), tool_hooks=[log_tool_call],
+        instructions=dated(s, [prompts.CODER]), tool_call_limit=s.agent_max_tool_calls,
+        tool_hooks=[log_tool_call],
     )
 
 
@@ -131,6 +147,7 @@ def build_integrations(s: Settings, reg: McpRegistry, db=None) -> Agent:
         model=make_model(s),
         tools=reg.tools_for("simple"),
         instructions=dated(s, [prompts.INTEGRATIONS]),
+        tool_call_limit=s.agent_max_tool_calls,
         tool_hooks=[log_tool_call, make_mcp_guard(reg, scope="simple")],
         **_view(s, db),
     )
@@ -140,18 +157,27 @@ def build_simple_team(s: Settings, db=None, mailbox=None, record_mail=None,
                       mcp: McpRegistry | list | None = None, *, mcp_tools: list | None = None) -> Team:
     """Compiti rapidi sul modello economico: ricerche, quotazioni, piccoli programmi, file di testo e servizi MCP."""
     reg = coerce_mcp(s, mcp, mcp_tools)
-    members = [build_web(s), build_finance(s, db), build_coder(s, mailbox, record_mail)]
+    learn_db = db if s.enable_learning else None
+    members = [build_web(s), build_finance(s, learn_db), build_coder(s, mailbox, record_mail)]
     cat = reg.catalog("simple") if reg is not None else []
     if reg is not None and reg.has_configured("simple"):
-        members.append(build_integrations(s, reg, db))
-    return Team(
+        members.append(build_integrations(s, reg, learn_db))
+    team = Team(
         name="SimpleTeam",
         role=simple_team_role(cat),
         mode=TeamMode.coordinate, model=make_model(s),
         members=members,
+        tools=make_entity_lookup_tools(s, db),
+        max_iterations=s.team_max_iterations,
+        tool_call_limit=max(4, s.team_max_iterations + 2),
         instructions=dated(s, prompts.simple_leader_instructions(cat)),
-        tool_hooks=[log_tool_call], **_view(s, db),
+        tool_hooks=[log_tool_call], **make_leader_context_kw(s, db), **_compression_kw(s),
     )
+    team.tool_hooks = [
+        make_delegation_guard(lambda t=team: {mid for m in t.members if (mid := get_member_id(m))}),
+        log_tool_call,
+    ]
+    return team
 
 
 def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
@@ -170,20 +196,22 @@ def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
     read = make_read_tools(s)
     scripts = make_skill_script_tools(s, registry) if skills is not None else []   # script delle skill nel sandbox
 
-    researcher_base = [*make_web_tools(s)]
+    researcher_base = [*make_web_tools(s), *make_web_extract_tools(s)]
     analyst_base = [_yf(), *make_code_tools(s), *make_node_tools(s), *scripts, *read]
 
     researcher = Agent(
         name="Researcher", role="Ricerca web approfondita con fonti.", model=strong(),
         tools=[*researcher_base, *mcp_list], skills=skills,
-        instructions=dated(s, [prompts.RESEARCHER]), tool_hooks=mcp_hooks,
+        instructions=dated(s, [prompts.RESEARCHER]), tool_call_limit=s.agent_max_tool_calls,
+        tool_hooks=mcp_hooks,
     )
     researcher._picobot_base_tools = researcher_base  # type: ignore[attr-defined]
 
     analyst = Agent(
         name="Analyst", role="Ragiona, analizza e calcola (dati di mercato, codice, grafici); passa il materiale al Writer.",
         model=strong(), tools=[*analyst_base, *mcp_list],
-        skills=skills, instructions=dated(s, [prompts.ANALYST]), tool_hooks=mcp_hooks,
+        skills=skills, instructions=dated(s, [prompts.ANALYST]), tool_call_limit=s.agent_max_tool_calls,
+        tool_hooks=mcp_hooks,
     )
     analyst._picobot_base_tools = analyst_base  # type: ignore[attr-defined]
 
@@ -192,17 +220,33 @@ def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
         model=strong(),
         tools=[*make_text_tools(s), *make_code_tools(s), *make_node_tools(s), *scripts, *make_file_tools(s),
                *_mail(s, mailbox, record_mail), *read],
-        skills=skills, instructions=dated(s, [prompts.WRITER]), tool_hooks=[log_tool_call],
+        skills=skills, instructions=dated(s, [prompts.WRITER]), tool_call_limit=s.agent_max_tool_calls,
+        tool_hooks=[log_tool_call],
     )
     members = [researcher, analyst, writer]
     if s.enable_critic:
         members.append(Agent(name="Critic", role="Revisiona la bozza: allucinazioni e dati senza fonte.",
                              model=strong(), tools=[], skills=skills, instructions=dated(s, [prompts.CRITIC]),
+                             tool_call_limit=min(4, s.agent_max_tool_calls),
                              tool_hooks=[log_tool_call]))
-    return Team(
+    team = Team(
         name="ComplexTeam",
         role=complex_team_role(cat),
         mode=TeamMode.coordinate, model=strong(), members=members, skills=skills,
-        instructions=dated(s, prompts.complex_leader_instructions(cat)),
-        tool_hooks=[log_tool_call], **_view(s, db),
+        tools=make_entity_lookup_tools(s, db),
+        share_member_interactions=True,
+        max_iterations=s.team_max_iterations,
+        tool_call_limit=5 + 2 * s.team_max_iterations,
+        instructions=dated(
+            s,
+            prompts.complex_leader_instructions(
+                cat, enable_critic=s.enable_critic, max_revisions=s.team_max_iterations
+            ),
+        ),
+        tool_hooks=[log_tool_call], **make_leader_context_kw(s, db), **_compression_kw(s),
     )
+    team.tool_hooks = [
+        make_delegation_guard(lambda t=team: {mid for m in t.members if (mid := get_member_id(m))}),
+        log_tool_call,
+    ]
+    return team

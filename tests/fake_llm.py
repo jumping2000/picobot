@@ -19,12 +19,63 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         LOG.append(body)
         msgs, names = body["messages"], [t["function"]["name"] for t in body.get("tools") or []]
+        sys_txt = " ".join(str(m.get("content", "")) for m in msgs if m["role"] in ("system", "developer")).lower()
         last = msgs[-1]
         user = next((m["content"] for m in reversed(msgs) if m["role"] == "user" and isinstance(m["content"], str)), "").lower()
         msg = {"role": "assistant", "content": "RISPOSTA-FINTA"}
         tool_out = [str(m.get("content")) for m in msgs if m["role"] == "tool"]
         doc_task = "documento word" in user or "relazione" in user   # NON "documento": c'e' in "[Documento caricato"
-        if "mandamelo" in user and "deliver_file" in names and "run_node" not in names:     # Coder: script come file
+        if "estrattore di segnali per il consolidamento notturno" in sys_txt:   # DreamMapper
+            msg = {"role": "assistant", "content": "- Segnale estratto: preferisce sintesi e segue NVDA."}
+        elif "consolidatore notturno (auto dream)" in sys_txt:                  # Dreamer
+            if "wipe-test" in user:
+                plan = {"memories": [], "summary": "wipe"}
+            else:
+                plan = {
+                    "memories": [
+                        {"memory": "Si chiama Gianpi", "topics": ["identita"]},
+                        {"memory": "Preferisce report sintetici con fonti (consolidato)", "topics": ["stile"]},
+                    ],
+                    "profile_updates": {"titoli_seguiti": "NVDA, AAPL", "formato_risposta": "a punti"},
+                    "entity_upserts": [
+                        {
+                            "name": "Harbor",
+                            "entity_type": "project",
+                            "description": "migrazione rete core",
+                            "aliases": ["Progetto Harbor"],
+                            "facts": ["Budget approvato 2026-12-20"],
+                            "events": ["2026-12-25: Kickoff tecnico"],
+                            "relationships": [{"relation": "involves", "target": "Sara"}],
+                        }
+                    ],
+                    "entity_archives": (
+                        [{"name": "Legacy", "entity_type": "project"}] if "archivia" in user else []
+                    ),
+                    "entity_deletes": [],
+                    "summary": "Consolidate memorie, profilo ed entita' Harbor.",
+                }
+            msg = {"role": "assistant", "content": json.dumps(plan, ensure_ascii=False)}
+        elif "revisione critic" in user and "list_skills" in names and "delegate_task_to_member" in names:
+            critic_ok = any(o.strip() == "OK" for o in tool_out)
+            if any("CONSEGNATO-CRITIC" in o for o in tool_out) or len(tool_out) >= 6:
+                msg = {"role": "assistant", "content": "Completato dopo revisione Critic."}
+            elif critic_ok:
+                msg = _tool_call("delegate_task_to_member", {"member_id": "writer", "task": "revisione critic - consegna"}, "cw")
+            elif any("ANALISI-RIVISTA" in o for o in tool_out):
+                msg = _tool_call("delegate_task_to_member", {"member_id": "critic", "task": "revisione critic - ricontrolla ANALISI-RIVISTA"}, "cc2")
+            elif any("[DATI/ANALISI]" in o for o in tool_out):
+                msg = _tool_call("delegate_task_to_member", {"member_id": "analyst", "task": "revisione critic - aggiungi fonte"}, "ca2")
+            elif any("BOZZA-ANALYST" in o for o in tool_out):
+                msg = _tool_call("delegate_task_to_member", {"member_id": "critic", "task": "revisione critic - controlla BOZZA-ANALYST"}, "cc1")
+            else:
+                msg = _tool_call("delegate_task_to_member", {"member_id": "analyst", "task": user}, "ca1")
+        elif "revisione critic" in user and "run_node" in names and "deliver_file" not in names:  # Analyst
+            msg = {"role": "assistant", "content": "ANALISI-RIVISTA" if "aggiungi fonte" in user else "BOZZA-ANALYST"}
+        elif "revisione critic" in user and "revisioni la bozza" in sys_txt:                      # Critic
+            msg = {"role": "assistant", "content": "OK" if "analisi-rivista" in user else "[DATI/ANALISI] Manca la fonte."}
+        elif "revisione critic" in user and "deliver_file" in names and "run_node" in names:      # Writer
+            msg = {"role": "assistant", "content": "CONSEGNATO-CRITIC"}
+        elif "mandamelo" in user and "deliver_file" in names and "run_node" not in names:     # Coder: script come file
             if any("Consegnato" in o or "Rifiutato" in o for o in tool_out):   # mai in loop
                 msg = {"role": "assistant", "content": "Script consegnato."}
             elif any("Salvato" in o for o in tool_out):
@@ -85,6 +136,8 @@ class H(BaseHTTPRequestHandler):
             else:
                 member = "simpleteam" if "summarize_document" in names else "integrations"
                 msg = _tool_call("delegate_task_to_member", {"member_id": member, "task": user}, "dm1")
+        elif last["role"] != "tool" and "forza web errato" in user and "summarize_document" in names:
+            msg = _tool_call("delegate_task_to_member", {"member_id": "Web", "task": "quotazione AAPL"}, "fw")
         elif last["role"] != "tool":
             if "summarize_document" in names and "[documento caricato" in user and (
                     "riassum" in user or user.rstrip().endswith("]")):

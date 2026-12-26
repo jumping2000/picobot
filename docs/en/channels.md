@@ -17,7 +17,8 @@ Available on Telegram and in the CLI.
 | `/riassumi [instructions]` | Direct summary (Telegram: as a document caption or as a reply to a document) |
 | `/riassumi <link> [instructions]` | Direct summary of a web page (articles, blogs) |
 | `/memory` | Show memories, profile and entities |
-| `/forget` | Delete memories, profile and entities (asks for confirmation) |
+| `/dream [dry\|status\|undo]` | Memory consolidation (Auto Dream): run, preview, status or roll back the last snapshot |
+| `/forget` | Delete memories, profile, entities and Dream history (asks for confirmation) |
 | `/schedule <cron> \| <request> [\| codice]` | Create a recurring task, e.g. `/schedule 0 8 * * 1-5 \| AAPL and MSFT quotes`; with `\| codice` it may run code (one-time confirmation) |
 | `/schedules` | List your scheduled tasks |
 | `/unschedule <id>` | Delete a task |

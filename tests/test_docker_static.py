@@ -41,6 +41,10 @@ def test_dockerfile_order_and_hardening():
     assert d.index(chown) < d.index("USER picobot")
     base_apt = next(l for l in d.splitlines() if "apt-get install" in l)
     assert "git" in base_apt.split()
+    assert "nodejs" not in base_apt.split() and "npm" not in base_apt.split()
+    assert "COPY --from=node:20-slim" in d
+    assert "UV_COMPILE_BYTECODE=1" not in d and "PYTHONDONTWRITEBYTECODE=1" in d
+    assert "ARG WITH_SKILL_DEPS=true" in d
 
 
 def test_compose_env_ignores():
@@ -81,6 +85,15 @@ def test_npm_step_fails_if_node_path_differs(tmp_path):
         npm.chmod(0o755)
         r = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
         assert (r.returncode == 0) is expected_ok, (root, r.returncode, r.stderr)
+        r_slim = subprocess.run(["sh", "-c", script], env={**env, "WITH_SKILL_DEPS": "false"},
+                                capture_output=True, text=True)
+        assert (r_slim.returncode == 0) is expected_ok, (root, r_slim.returncode, r_slim.stderr)
+
+
+def test_compose_build_with_skill_deps_arg():
+    import yaml
+    services = yaml.safe_load(read("compose-build.yaml"))["services"]
+    assert services["picobot"]["build"]["args"]["WITH_SKILL_DEPS"] == "${WITH_SKILL_DEPS:-true}"
 
 
 def test_stt_compose_service():
