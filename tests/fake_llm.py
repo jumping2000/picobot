@@ -136,6 +136,8 @@ class H(BaseHTTPRequestHandler):
             else:
                 member = "simpleteam" if "summarize_document" in names else "integrations"
                 msg = _tool_call("delegate_task_to_member", {"member_id": member, "task": user}, "dm1")
+        elif last["role"] != "tool" and "forza web errato" in user and "summarize_document" in names:
+            msg = _tool_call("delegate_task_to_member", {"member_id": "Web", "task": "quotazione AAPL"}, "fw")
         elif last["role"] != "tool":
             if "summarize_document" in names and "[documento caricato" in user and (
                     "riassum" in user or user.rstrip().endswith("]")):

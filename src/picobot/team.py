@@ -21,10 +21,24 @@ from .models import make_model
 from .scheduler import Scheduler
 from .skills import SkillRegistry
 from .storage import make_db, make_learning, make_memory_manager, make_summary_manager
+from .tools.delegation_guard import make_delegation_guard
 from .tools.documents import make_summary_tools
 from .tools.email import make_email_tools
 from .tools.mcp_guard import make_mcp_guard
 from .tools.schedule import make_schedule_tools
+
+ROUTER_ALIASES: dict[str, str] = {
+    "web": "simpleteam",
+    "finance": "simpleteam",
+    "coder": "simpleteam",
+    "integrations": "simpleteam",
+    "simple": "simpleteam",
+    "researcher": "complexteam",
+    "analyst": "complexteam",
+    "writer": "complexteam",
+    "critic": "complexteam",
+    "complex": "complexteam",
+}
 
 
 def build_router(s: Settings, registry: SkillRegistry | None = None,
@@ -65,10 +79,14 @@ def build_router(s: Settings, registry: SkillRegistry | None = None,
                 complex_cat,
             ),
         ),
-        tool_hooks=[log_tool_call],
+        tool_hooks=[
+            make_delegation_guard(lambda: {"simpleteam", "complexteam"}, ROUTER_ALIASES),
+            log_tool_call,
+        ],
         db=db,
         add_history_to_context=True,
         num_history_runs=s.history_runs,
+        max_tool_calls_from_history=s.history_max_tool_calls,
         markdown=True,
         **kw,
     )

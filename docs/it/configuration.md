@@ -94,6 +94,7 @@ Ogni tabella è un blocco. La colonna **Variabile** è il nome della variabile d
 | Chiave | Variabile | Default | Descrizione |
 |---|---|---|---|
 | `memory.history_runs` | `HISTORY_RUNS` | `6` | Run precedenti inclusi nel contesto del router |
+| `memory.history_max_tool_calls` | `HISTORY_MAX_TOOL_CALLS` | `0` | Risultati di tool call passati mantenuti nello storico del router (`0` = solo testo user/assistant, evita gonfiamento token e imitazione di errori) |
 | `memory.enable_memory` | `ENABLE_MEMORY` | `true` | Memorie a lungo termine (agentic: il router decide quando salvare) |
 | `memory.enable_learning` | `ENABLE_LEARNING` | `true` | Profilo strutturato ed entità |
 | `memory.enable_session_summaries` | `ENABLE_SESSION_SUMMARIES` | `false` | Riassunti di sessione: **+1 chiamata LLM per run** |

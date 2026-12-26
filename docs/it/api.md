@@ -24,7 +24,7 @@ schedule e file: usa il tuo id Telegram per condividerli con Telegram. Token man
 
 | Metodo | Percorso | Descrizione |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.11.1", "mcp": {"configured": 2, "connected": 2}}` — senza autenticazione |
+| `GET` | `/health` | `{"status": "ok", "version": "0.11.2", "mcp": {"configured": 2, "connected": 2}}` — senza autenticazione |
 | `GET` | `/v1/mcp` | Stato dettagliato dei server MCP (senza URL o segreti) |
 | `POST` | `/v1/chat` | Invia un messaggio |
 | `GET` | `/v1/files/{id}` | Scarica un file consegnato (24 h) |

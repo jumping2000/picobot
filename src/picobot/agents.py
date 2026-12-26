@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from agno.agent import Agent
 from agno.compression.manager import CompressionManager
 from agno.team import Team
+from agno.team._messages import get_member_id
 from agno.team.mode import TeamMode
 from agno.tools.yfinance import YFinanceTools
 
@@ -15,6 +16,7 @@ from .mcp_registry import McpRegistry
 from .models import make_model
 from .skills import SkillRegistry
 from .storage import make_entity_lookup_tools, make_leader_context_kw, make_learning_view
+from .tools.delegation_guard import make_delegation_guard
 from .tools.documents import make_read_tools
 from .tools.email import make_email_tools
 from .tools.files import make_file_tools, make_text_tools
@@ -160,7 +162,7 @@ def build_simple_team(s: Settings, db=None, mailbox=None, record_mail=None,
     cat = reg.catalog("simple") if reg is not None else []
     if reg is not None and reg.has_configured("simple"):
         members.append(build_integrations(s, reg, learn_db))
-    return Team(
+    team = Team(
         name="SimpleTeam",
         role=simple_team_role(cat),
         mode=TeamMode.coordinate, model=make_model(s),
@@ -171,6 +173,11 @@ def build_simple_team(s: Settings, db=None, mailbox=None, record_mail=None,
         instructions=dated(s, prompts.simple_leader_instructions(cat)),
         tool_hooks=[log_tool_call], **make_leader_context_kw(s, db), **_compression_kw(s),
     )
+    team.tool_hooks = [
+        make_delegation_guard(lambda t=team: {mid for m in t.members if (mid := get_member_id(m))}),
+        log_tool_call,
+    ]
+    return team
 
 
 def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
@@ -222,7 +229,7 @@ def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
                              model=strong(), tools=[], skills=skills, instructions=dated(s, [prompts.CRITIC]),
                              tool_call_limit=min(4, s.agent_max_tool_calls),
                              tool_hooks=[log_tool_call]))
-    return Team(
+    team = Team(
         name="ComplexTeam",
         role=complex_team_role(cat),
         mode=TeamMode.coordinate, model=strong(), members=members, skills=skills,
@@ -238,3 +245,8 @@ def build_complex_team(s: Settings, registry: SkillRegistry | None = None,
         ),
         tool_hooks=[log_tool_call], **make_leader_context_kw(s, db), **_compression_kw(s),
     )
+    team.tool_hooks = [
+        make_delegation_guard(lambda t=team: {mid for m in t.members if (mid := get_member_id(m))}),
+        log_tool_call,
+    ]
+    return team

@@ -452,3 +452,9 @@ def test_dream_block_and_model_fallback(yaml_cfg):
     yaml_cfg("dream:\n  dream_max_memories: 2\n")
     with pytest.raises(ConfigError, match=re.escape("dream.dream_max_memories")):
         Settings()
+
+    yaml_cfg("memory:\n  history_max_tool_calls: 3\n")
+    assert Settings().history_max_tool_calls == 3
+    yaml_cfg("memory:\n  history_max_tool_calls: 99\n")
+    with pytest.raises(ConfigError, match=re.escape("memory.history_max_tool_calls")):
+        Settings()

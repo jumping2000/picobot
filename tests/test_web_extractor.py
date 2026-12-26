@@ -428,3 +428,41 @@ def test_trace_includes_subagent_tokens():
     assert rec["tokens"] == 1210
     assert "WebExtractor" in format_trace(rec)
     assert "WebExtractor" in summary_line(rec)
+
+
+def test_clean_html_strips_cookie_banners_hidden_empty_links_and_dup_nav():
+    html = """<!doctype html>
+    <html>
+    <head>
+      <title>Store</title>
+      <script type="application/ld+json">{"@type":"Product","name":"Watch X","price":"1200"}</script>
+    </head>
+    <body class="has-cookie-banner">
+      <div id="CybotCookiebotDialog">Accetta tutti i cookie necessari e marketing</div>
+      <div id="onetrust-consent-sdk">Gestisci preferenze privacy</div>
+      <div class="iubenda-cs-banner">Informativa cookie iubenda</div>
+      <div hidden>Contenuto nascosto tecnico</div>
+      <nav>
+        <ul>
+          <li><a href="/orologi">Orologi</a></li>
+          <li><a href="/orologi">Orologi</a></li>
+          <li><a href="/empty"><img src="/dot.png" alt=""></a></li>
+        </ul>
+      </nav>
+      <main>
+        <h2>NUOVI ARRIVI</h2>
+        <a href="/p/1"><img src="/1.jpg" alt="Grand Seiko - 3900 EUR"></a>
+        <p>Disponibile in pronta consegna.</p>
+      </main>
+    </body>
+    </html>"""
+    cleaned, _ = web_extractor._clean_html(html, "https://www.chlw.it/")
+    assert "CybotCookiebot" not in cleaned and "Accetta tutti i cookie" not in cleaned
+    assert "Gestisci preferenze privacy" not in cleaned
+    assert "Informativa cookie iubenda" not in cleaned
+    assert "Contenuto nascosto tecnico" not in cleaned
+    assert "/empty" not in cleaned
+    assert cleaned.count("[Orologi](https://www.chlw.it/orologi)") == 1
+    assert "NUOVI ARRIVI" in cleaned and "Grand Seiko - 3900 EUR" in cleaned
+    assert "Disponibile in pronta consegna." in cleaned
+    assert "Watch X" in cleaned

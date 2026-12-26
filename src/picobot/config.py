@@ -31,8 +31,9 @@ BLOCKS: dict[str, tuple[str, ...]] = {
     "telegram": ("allow_all_users", "reply_format"),
     "paths": ("data_dir", "workspace_dir", "mcp_config_path"),
     "mcp": ("mcp_health_interval_s", "mcp_retry_max_s"),
-    "memory": ("history_runs", "enable_memory", "enable_learning", "enable_session_summaries", "enable_critic",
-               "team_max_iterations", "agent_max_tool_calls", "compress_tool_results"),
+    "memory": ("history_runs", "history_max_tool_calls", "enable_memory", "enable_learning",
+               "enable_session_summaries", "enable_critic", "team_max_iterations", "agent_max_tool_calls",
+               "compress_tool_results"),
     "dream": (
         "enable_dream", "dream_cron", "dream_min_hours", "dream_min_runs", "dream_idle_min",
         "dream_max_memories", "dream_chunk_chars", "dream_history_keep", "dream_cooldown_s", "dream_notify",
@@ -187,6 +188,7 @@ class Settings(BaseSettings):
 
     # --- Sessione / memoria / costi ---
     history_runs: int = 6
+    history_max_tool_calls: int = Field(default=0, ge=0, le=50)
     enable_memory: bool = True
     enable_learning: bool = True
     enable_session_summaries: bool = False   # +1 chiamata LLM per run: off di default

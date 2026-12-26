@@ -107,3 +107,35 @@ def test_build_trace_includes_subagent_runs():
     assert rec["tokens"] == 4 + 4 + 2 + 500
     assert any(n.get("agent") == "WebExtractor" for n in rec["path"])
     assert "WebExtractor" in format_trace(rec) and "WebExtractor" in summary_line(rec)
+
+
+def test_trace_marks_soft_errors_and_splits_session_summary():
+    out = NS(
+        team_name="PicoBot",
+        agent_name=None,
+        status=NS(value="completed"),
+        metrics=NS(
+            total_tokens=1000,
+            reasoning_tokens=300,
+            duration=12.0,
+            details={"session_summary_model": [{"total_tokens": 200, "reasoning_tokens": 50}]},
+        ),
+        tools=[
+            _tool("delegate_task_to_member", {"member_id": "Web"},
+                  "Member with ID Web not found in the team or any subteams.", error=False),
+            _tool("extract_from_webpage", {"url": "https://x.it"}, "ERRORE_FETCH (https://x.it): timeout", error=False),
+            _tool("run_python", {"code": "1"}, "Rifiutato: codice non approvato", error=False),
+            _tool("delegate_task_to_member", {"member_id": "simpleteam"}, "Tutto ok", error=False),
+        ],
+        member_responses=[],
+    )
+    rec = build_trace(out, text="test", ctx=_ctx(), session_id="s1", target="auto", duration_s=12.0)
+    tools = [n for n in rec["path"] if "tool" in n]
+    assert [t["error"] for t in tools] == [True, True, True, False]
+    assert rec["tokens"] == 1000
+    agents = {n["agent"]: n for n in rec["path"] if "agent" in n}
+    assert agents["PicoBot"]["tokens"] == 800 and agents["PicoBot"]["reasoning_tokens"] == 250
+    assert agents["SessionSummary"]["tokens"] == 200 and agents["SessionSummary"]["reasoning_tokens"] == 50
+    txt = format_trace(rec)
+    assert txt.count("[ERRORE]") == 3
+    assert "250 reasoning" in txt and "SessionSummary (0.0s, 200 tok, 50 reasoning)" in txt

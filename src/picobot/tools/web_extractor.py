@@ -73,6 +73,13 @@ _NOSCRIPT_JS_RE = re.compile(r"<noscript[^>]*>.*?(?:enable javascript|javascript
 _CHARSET_META_RE = re.compile(rb'<meta[^>]+charset=["\']?([A-Za-z0-9._-]+)', re.I)
 _MULTI_NL_RE = re.compile(r"\n{3,}")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_COOKIE_BANNER_RE = re.compile(
+    r"(?:cybotcookiebot|onetrust-consent|iubenda-cs-banner|cmplz-cookiebanner|"
+    r"(?:^|[-_\s])(?:cookie[-_]?banner|cookie[-_]?consent|gdpr[-_]?banner)(?:$|[-_\s]))",
+    re.I,
+)
+_PROTECTED_TAGS = frozenset({"html", "body", "main", "article"})
+_MD_LINK_LINE_RE = re.compile(r"^[-*\s]*\[.+\]\(.+\)$")
 
 
 class WebFetchError(Exception):
@@ -433,6 +440,20 @@ def _clean_html(html: str, final_url: str) -> tuple[str, str]:
     for tag in soup(["script", "style", "svg", "noscript", "iframe", "canvas", "template"]):
         tag.decompose()
 
+    for tag in list(soup.find_all(True)):
+        if tag.decomposed or tag.parent is None or tag.name in _PROTECTED_TAGS:
+            continue
+        if tag.has_attr("hidden"):
+            tag.decompose()
+            continue
+        ident = " ".join(
+            [str(tag.get("id") or ""), *(tag.get("class") or [])]
+        ).strip()
+        if ident and _COOKIE_BANNER_RE.search(ident):
+            if tag.find(["main", "article"]):
+                continue
+            tag.decompose()
+
     for a in soup.find_all("a", href=True):
         href = str(a["href"]).strip()
         low = href.lower()
@@ -449,9 +470,25 @@ def _clean_html(html: str, final_url: str) -> tuple[str, str]:
         else:
             img.decompose()
 
+    for a in list(soup.find_all("a")):
+        if a.parent is not None and not a.get_text(strip=True):
+            a.decompose()
+
     body_md = html_to_md(str(soup), heading_style="ATX")
     body_md = _MULTI_SPACE_RE.sub(" ", body_md)
-    body_md = "\n".join(line.rstrip() for line in body_md.splitlines())
+    deduped_lines: list[str] = []
+    prev_link_line: str | None = None
+    for raw_line in body_md.splitlines():
+        line = raw_line.rstrip()
+        stripped = line.strip()
+        if stripped and _MD_LINK_LINE_RE.match(stripped):
+            if stripped == prev_link_line:
+                continue
+            prev_link_line = stripped
+        elif stripped:
+            prev_link_line = None
+        deduped_lines.append(line)
+    body_md = "\n".join(deduped_lines)
     body_md = _MULTI_NL_RE.sub("\n\n", body_md).strip()
 
     if meta_block and body_md:

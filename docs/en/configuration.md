@@ -94,6 +94,7 @@ Each table is a block. The **Variable** column is the equivalent environment var
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `memory.history_runs` | `HISTORY_RUNS` | `6` | Previous runs included in the router context |
+| `memory.history_max_tool_calls` | `HISTORY_MAX_TOOL_CALLS` | `0` | Past tool-call results kept in router history (`0` = keep user/assistant text only, avoids token bloat and error imitation) |
 | `memory.enable_memory` | `ENABLE_MEMORY` | `true` | Long-term memories (agentic: the router decides when to save) |
 | `memory.enable_learning` | `ENABLE_LEARNING` | `true` | Structured profile and entities |
 | `memory.enable_session_summaries` | `ENABLE_SESSION_SUMMARIES` | `false` | Session summaries: **+1 LLM call per run** |

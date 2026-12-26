@@ -4,6 +4,38 @@ All notable changes to PicoBot are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.2] - 2026-12-26
+
+### Added
+
+- **Deterministic delegation guard (`src/picobot/tools/delegation_guard.py`)**: mounted as the outermost
+  `tool_hooks` entry on the router (`PicoBot`), `SimpleTeam`, and `ComplexTeam`. Automatically normalizes invalid
+  `delegate_task_to_member` IDs (inner member names such as `"Web"`/`"Researcher"` redirected to
+  `"simpleteam"`/`"complexteam"`, case mismatches, qualified prefixes, and close typos like `"simpletam"`),
+  eliminating wasted LLM retry rounds while mutating Agno's live `self.arguments` dict in place.
+- **`memory.history_max_tool_calls`** (default `0`, range `0`–`50`): passed as `max_tool_calls_from_history` on
+  the router to drop bloated historical tool payloads while keeping past `user`/`assistant` turns, cutting token
+  usage and preventing few-shot imitation of past delegation errors.
+
+### Changed
+
+- **Cleaner prompts for delegation and structured results**: updated `ROUTER`, `SIMPLE_LEADER`, and `WEB` prompts
+  to specify exact lowercase team IDs (`simpleteam`/`complexteam`) and forward structured tables returned by tools
+  directly without redundant preambles.
+- **Improved `/trace` observability (`src/picobot/trace.py`)**: now flags soft tool errors (`Member with ID ... not
+  found in the team`, `ERRORE_FETCH`, `CONTENUTO_INSUFFICIENTE`, `LIMITE_RAGGIUNTO`, `Rifiutato:`) with
+  `[ERRORE]`, reports `reasoning_tokens` when present, and splits `session_summary_model` tokens into a dedicated
+  `SessionSummary` node without double-counting totals.
+- **`.env.example` note on `LLM_EXTRACTOR_MODEL_ID`**: recommends a fast non-reasoning model when `LLM_MODEL_ID` is a
+  reasoning/thinking model.
+
+### Fixed
+
+- **Less DOM boilerplate in `WebExtractor` (`src/picobot/tools/web_extractor.py`)**: `_clean_html` now strips
+  known cookie/consent banners (Cookiebot, OneTrust, Iubenda, Complianz, generic cookie/GDPR banners while never
+  removing `html`/`body`/`main`/`article`), `[hidden]` elements, truly empty `<a>` links (preserving image-only
+  links with meaningful `alt` text), and consecutive duplicate Markdown navigation-link lines.
+
 ## [0.11.1] - 2026-12-26
 
 ### Added
