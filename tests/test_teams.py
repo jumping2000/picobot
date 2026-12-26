@@ -258,3 +258,51 @@ def test_send_email_only_with_mailbox_on_router_and_file_members(s):
     assert "send_email" in names(member(member(r, "ComplexTeam"), "Writer"))
     assert "send_email" not in names(member(member(r, "ComplexTeam"), "Analyst"))
     assert "send_email" in " ".join(r.instructions())
+
+
+def test_leaders_read_memories_and_have_search_entities_only(s, svc):
+    r = build_router(s, SkillRegistry(s))
+    st = member(r, "SimpleTeam")
+    ct = member(r, "ComplexTeam")
+    for team in (st, ct):
+        assert "search_entities" in names(team)
+        assert not ({"update_profile", "remember_about", "link_entities", "forget", "update_user_memory"} & names(team))
+        assert team.add_memories_to_context is True
+        assert team.enable_agentic_memory is False and team.update_memory_on_run is False
+
+    # Verifica runtime su /simple: legge le agno_memories salvate dal Router
+    ask(svc, "ricorda che mi chiamo Gianpi", "mem-lead")
+    fake_llm.LOG.clear()
+    asyncio.run(svc.ask("quotazione AAPL", user_id="mem-lead", session_id="s-mem-lead",
+                        ctx=RunCtx("mem-lead", "t"), target="simple"))
+    lead = [b for b in fake_llm.LOG if "delegate_task_to_member" in tool_names(b)]
+    assert lead and "Gianpi" in system_prompt(lead[0])
+    assert "search_entities" in tool_names(lead[0])
+    assert not ({"update_profile", "remember_about", "update_user_memory"} & tool_names(lead[0]))
+
+
+def test_agentic_loop_limits_and_compression(s):
+    s_comp = s.model_copy(update={"team_max_iterations": 4, "agent_max_tool_calls": 9, "compress_tool_results": True})
+    r = build_router(s_comp, SkillRegistry(s_comp))
+    st = member(r, "SimpleTeam")
+    ct = member(r, "ComplexTeam")
+    assert r.max_iterations == 4 and r.tool_call_limit == 8
+    assert st.max_iterations == 4 and st.tool_call_limit == 6
+    assert ct.max_iterations == 4 and ct.tool_call_limit == 13
+    assert ct.share_member_interactions is True
+    assert st.compress_tool_results is True and ct.compress_tool_results is True
+    for m in st.members:
+        assert m.tool_call_limit == 9
+    for m in ct.members:
+        assert m.tool_call_limit == (4 if m.name == "Critic" else 9)
+
+
+def test_complex_critic_revision_loop(svc):
+    fake_llm.LOG.clear()
+    reply = asyncio.run(
+        svc.ask("revisione critic del report", user_id="crit1", session_id="s-crit1",
+                ctx=RunCtx("crit1", "t"), target="complex")
+    )
+    assert "Completato dopo revisione Critic" in reply.text
+    critic_calls = [b for b in fake_llm.LOG if "revisioni la bozza" in system_prompt(b).lower()]
+    assert len(critic_calls) == 2

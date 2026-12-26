@@ -44,12 +44,12 @@ scheduler.
 Router (coordinate team, CHEAP model; session, memories, profile and entities in WRITE mode)
  |- answers chat and general questions by itself ................ 1 LLM call
  |- summarize_document -> DocSummary workflow (uploaded document, cheap model)
- |- SimpleTeam (cheap model; profile read-only)
+ |- SimpleTeam (cheap model; memories, profile and entities read-only + `search_entities`)
  |    |- Web           web and news search (Brave + DDGS + Keenable, one engine at a time) + page extraction
  |    |- Finance       yfinance (sees the tickers you follow)
  |    |- Coder         Python programs (with confirmation), text files, file delivery
  |    '- Integrations  connected MCP services (created when at least one enabled server targets simple or all)
- '- ComplexTeam (STRONG model for every member; skills; MCP on Researcher and Analyst; profile read-only)
+ '- ComplexTeam (STRONG model for every member; `share_member_interactions=True`; Critic loop ≤ `team_max_iterations`; skills; MCP on Researcher and Analyst; memories, profile and entities read-only + `search_entities`)
       |- Researcher  in-depth web research and MCP services
       |- Analyst     reasons, analyses, computes (code, yfinance, MCP); hands material to the Writer
       |- Writer      writes and produces the final result (text; Word/PowerPoint/Excel with code) and delivers it
@@ -175,7 +175,8 @@ Text extraction is deterministic (no LLM). Scanned PDFs without a text layer are
 | `team.py` | Router construction |
 | `agents.py` | SimpleTeam, ComplexTeam and their members |
 | `prompts.py` | All agent instructions (text only) |
-| `storage.py` | SQLite DB, memory manager, LearningMachine (profile + entities) |
+| `storage.py` | SQLite DB, memory manager, LearningMachine (profile + entities), read-only leader context and `search_entities` |
+| `dream.py` | Auto Dream engine (nightly SQLite consolidation, lossless snapshot, anti-wipe guard and undo) |
 | `skills.py`, `skills_cli.py` | Skill registry with hot reload; admin CLI and installation (also from chat) |
 | `mcp_registry.py`, `mcp_loader.py` | MCP registry and supervisor (connect, health check, backoff retry, `/mcp_reload`); legacy wrapper |
 | `scheduler.py` | Cron tasks (APScheduler + SQLite) |

@@ -678,11 +678,12 @@ def test_api_memory_sections():
         await c.post("/v1/chat", json={"message": "seguo AAPL e ENI"}, headers=A)
         await c.post("/v1/chat", json={"message": "lavoro al progetto Harbor"}, headers=A)
         r = (await c.get("/v1/memory", headers=A)).json()
-        assert set(r) == {"memories", "profile", "entities"} and r["profile"]["titoli_seguiti"] == "AAPL, ENI"
+        assert set(r) == {"memories", "profile", "entities", "archived_entities"} and r["profile"]["titoli_seguiti"] == "AAPL, ENI"
         assert r["entities"][0]["name"] == "Harbor" and r["entities"][0]["type"] == "project"
-        assert (await c.get("/v1/memory", headers=B)).json() == {"memories": [], "profile": {}, "entities": []}
+        empty = {"memories": [], "profile": {}, "entities": [], "archived_entities": 0}
+        assert (await c.get("/v1/memory", headers=B)).json() == empty
         assert (await c.delete("/v1/memory?confirm=true", headers=A)).status_code == 204
-        assert (await c.get("/v1/memory", headers=A)).json() == {"memories": [], "profile": {}, "entities": []}
+        assert (await c.get("/v1/memory", headers=A)).json() == empty
     with_api(t)
 
 

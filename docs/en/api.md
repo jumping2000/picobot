@@ -24,13 +24,16 @@ and files: use your Telegram ID to share them with Telegram. Missing or invalid 
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | `{"status": "ok", "version": "0.11.0", "mcp": {"configured": 2, "connected": 2}}` — no auth |
+| `GET` | `/health` | `{"status": "ok", "version": "0.11.1", "mcp": {"configured": 2, "connected": 2}}` — no auth |
 | `GET` | `/v1/mcp` | Detailed status of MCP servers (no URLs or secrets) |
 | `POST` | `/v1/chat` | Send a message |
 | `GET` | `/v1/files/{id}` | Download a delivered file (24 h) |
 | `POST` | `/v1/summarize` | Summarize an uploaded document or a web page (form) |
-| `GET` | `/v1/memory` | Memories, profile, entities |
-| `DELETE` | `/v1/memory?confirm=true` | Delete memories, profile, entities |
+| `GET` | `/v1/memory` | Memories, profile, entities and archived count |
+| `DELETE` | `/v1/memory?confirm=true` | Delete memories, profile, entities and Dream history |
+| `GET` | `/v1/dream` | Auto Dream status, pending turns and latest diff |
+| `POST` | `/v1/dream` | Runs consolidation (`{"dry_run": true}` for preview; `429` during cooldown) |
+| `POST` | `/v1/dream/undo` | Restores the latest pre-Dream snapshot (`404` if none) |
 | `GET` | `/v1/schedules` | List scheduled tasks |
 | `POST` | `/v1/schedules` | Create a task |
 | `DELETE` | `/v1/schedules/{id}` | Delete a task |
@@ -149,7 +152,9 @@ Each entry of `GET /v1/schedules` includes `id`, `cron`, `prompt`, `approve_code
 |---|---|
 | `400` | `DELETE /v1/memory` without `?confirm=true` |
 | `401` | Missing or invalid token |
-| `404` | File or schedule not found (or not yours) |
+| `404` | File, schedule or Dream snapshot not found (or not yours) |
+| `409` | `POST /v1/dream` while Auto Dream is disabled |
+| `429` | `POST /v1/dream` during cooldown (`dream.dream_cooldown_s`) |
 | `413` | Upload larger than `MAX_UPLOAD_MB` |
 | `415` | Unsupported document format |
 | `422` | Validation error, invalid cron, interval too short, schedule limit, unreadable document |

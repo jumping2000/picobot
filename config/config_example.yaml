@@ -29,7 +29,21 @@ memory:                             # session, memory and costs
   enable_learning: true
   enable_session_summaries: false   # +1 LLM call per run: off by default
   enable_critic: true
-  team_max_iterations: 3
+  team_max_iterations: 3            # revision cycles / team delegation budget (1..10)
+  agent_max_tool_calls: 12          # max tool calls per single member agent (2..40)
+  compress_tool_results: false      # compress old tool results in team leaders using cheap model
+
+dream:                              # nightly sleep-time memory consolidation (Auto Dream)
+  enable_dream: true
+  dream_cron: "30 3 * * *"          # 5-field cron in scheduler.timezone
+  dream_min_hours: 20               # min hours since last automatic dream (1..720)
+  dream_min_runs: 3                 # min new conversational turns since last dream (1..200)
+  dream_idle_min: 30                # min user idle minutes before automatic dream (0..1440)
+  dream_max_memories: 20            # hard cap on consolidated user memories (5..100)
+  dream_chunk_chars: 60000          # map-reduce threshold for gathered transcripts (10000..200000)
+  dream_history_keep: 5             # max pre-dream snapshots kept per user for undo (1..30)
+  dream_cooldown_s: 300             # cooldown between manual /dream or /dream dry runs (0..3600)
+  dream_notify: false               # true = send a Telegram summary after automatic consolidation
 
 web:
   region: it-it                     # region of web search results (e.g. it-it, us-en, gb-en, wt-wt)

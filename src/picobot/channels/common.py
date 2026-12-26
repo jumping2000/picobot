@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from .. import skills_cli
 from ..config import Settings
+from ..dream import DreamCooldownError, DreamUndoError
 from ..mcp_registry import ReloadResult, ServerStatus
 from ..scheduler import format_schedules  # noqa: F401  (re-export per i canali)
 from ..skills import SkillInfo
@@ -66,6 +67,7 @@ HELP = (
     "/riassumi <link> [istruzioni] - riassunto di una pagina web (articoli, blog)\n"
     "/new - nuova conversazione (la memoria a lungo termine resta)\n"
     "/memory - cosa so di te\n"
+    "/dream [dry|status|undo] - consolida la memoria (anteprima, stato o annulla ultimo)\n"
     "/forget - cancella la mia memoria su di te (con conferma)\n"
     "/schedule <cron> | <richiesta> [| codice] - task ricorrente, es: /schedule 0 8 * * 1-5 | quotazioni AAPL e MSFT "
     "(con | codice può eseguire codice, approvato una volta alla creazione)\n"
@@ -122,7 +124,44 @@ def format_memory_report(r) -> str:
         parts.append("Profilo:\n" + "\n".join(f"- {k.replace('_', ' ')}: {v}" for k, v in r.profile.items()))
     if r.entities:
         parts.append("Entita':\n" + "\n".join(f"- {n} ({t}): {d}" if d else f"- {n} ({t})" for n, t, d in r.entities))
+    archived = getattr(r, "archived_entities", 0)
+    if archived:
+        parts.append(f"(Entita' archiviate: {archived})")
     return "\n\n".join(parts) if parts else "Non ho memorie su di te."
+
+
+async def dream_flow(service, arg: str, *, user: str, channel: str) -> str:
+    """Gestisce /dream [dry|status|undo] su Telegram e CLI. Ritorna sempre testo."""
+    sub = arg.strip().lower()
+    if sub not in {"", "dry", "status", "undo"}:
+        return "Uso: /dream [dry|status|undo]"
+    try:
+        if sub == "status":
+            st = await service.dream_status(user)
+            tz = ZoneInfo(service.s.timezone)
+            last = (
+                datetime.fromtimestamp(st.last_dream_at, tz).strftime("%d/%m/%Y %H:%M")
+                if st.last_dream_at
+                else "mai"
+            )
+            lines = [
+                f"Auto Dream: {'attivo' if st.enabled else 'disattivato'}",
+                f"Ultimo consolidamento: {last}" + (f" ({st.last_trigger}, {st.last_status})" if st.last_status else ""),
+                f"Turni in attesa: {st.pending_runs}",
+                f"Undo disponibile: {'sì' if st.can_undo else 'no'}",
+            ]
+            if st.last_diff:
+                lines.append(f"\nUltimo diff:\n{st.last_diff}")
+            return "\n".join(lines)
+        if sub == "undo":
+            return await service.dream_undo(user)
+        out = await service.dream_run(user, dry_run=(sub == "dry"))
+        return out.diff_summary
+    except (DreamCooldownError, DreamUndoError) as e:
+        return str(e)
+    except Exception:  # noqa: BLE001
+        logger.exception("Errore /dream utente=%s canale=%s sub=%s", _log_safe(str(user)), channel, sub)
+        return "Errore durante il consolidamento della memoria."
 
 
 def skill_installed_text(info: SkillInfo, deps: dict[str, list[str]]) -> str:

@@ -17,7 +17,8 @@ Disponibili su Telegram e nella CLI.
 | `/riassumi [istruzioni]` | Riassunto diretto (Telegram: come didascalia di un documento o in risposta a un documento) |
 | `/riassumi <link> [istruzioni]` | Riassunto diretto di una pagina web (articoli, blog) |
 | `/memory` | Mostra memorie, profilo ed entità |
-| `/forget` | Cancella memorie, profilo ed entità (chiede conferma) |
+| `/dream [dry\|status\|undo]` | Consolidamento memoria (Auto Dream): esegue, anteprima, stato o ripristina l'ultimo snapshot |
+| `/forget` | Cancella memorie, profilo, entità e storico Dream (chiede conferma) |
 | `/schedule <cron> \| <richiesta> [\| codice]` | Crea un task ricorrente, es. `/schedule 0 8 * * 1-5 \| quotazioni AAPL e MSFT`; con `\| codice` può eseguire codice (conferma una tantum) |
 | `/schedules` | Elenco dei tuoi task |
 | `/unschedule <id>` | Elimina un task |

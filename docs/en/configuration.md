@@ -44,6 +44,7 @@ in lowercase, as in the tables.
 | `LLM_MODEL_ID` | `openai/gpt-4o-mini` | Cheap model: router, SimpleTeam, document summaries, memory |
 | `LLM_STRONG_MODEL_ID` | *(empty)* | Strong model, ComplexTeam only. Empty = `LLM_MODEL_ID` |
 | `LLM_EXTRACTOR_MODEL_ID` | *(empty)* | Optional model for the stateless `WebExtractor` sub-agent (`extract_from_webpage`). Empty = `LLM_MODEL_ID` |
+| `LLM_DREAM_MODEL_ID` | *(empty)* | Optional model for Auto Dream (`dream.py`). Empty = `LLM_STRONG_MODEL_ID` (then `LLM_MODEL_ID`) |
 | `TELEGRAM_BOT_TOKEN` | — | Bot token. Empty = Telegram disabled |
 | `TELEGRAM_ALLOWED_USER_IDS` | — | Comma-separated numeric IDs. Empty = **nobody** (the bot refuses to start) |
 | `ADMIN_USER_IDS` | — | Comma-separated numeric ids allowed to run admin commands on Telegram (`/skill_add`, `/skill_remove`, `/mcp`, `/mcp_reload`, `/selftest`). Empty = commands off for everyone; `ALLOW_ALL_USERS=true` alone makes nobody an admin |
@@ -97,7 +98,24 @@ Each table is a block. The **Variable** column is the equivalent environment var
 | `memory.enable_learning` | `ENABLE_LEARNING` | `true` | Structured profile and entities |
 | `memory.enable_session_summaries` | `ENABLE_SESSION_SUMMARIES` | `false` | Session summaries: **+1 LLM call per run** |
 | `memory.enable_critic` | `ENABLE_CRITIC` | `true` | Adds the Critic to the ComplexTeam |
-| `memory.team_max_iterations` | `TEAM_MAX_ITERATIONS` | `3` | Defined but not used by the current code |
+| `memory.team_max_iterations` | `TEAM_MAX_ITERATIONS` | `3` | Max Critic revision rounds and team delegation budget (`1`–`10`) |
+| `memory.agent_max_tool_calls` | `AGENT_MAX_TOOL_CALLS` | `12` | Max tool calls per single member agent (`2`–`40`; Critic capped at `4`) |
+| `memory.compress_tool_results` | `COMPRESS_TOOL_RESULTS` | `false` | Compress older tool results in team leaders using the cheap model |
+
+### `dream` (nightly sleep-time memory consolidation — Auto Dream)
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `dream.enable_dream` | `ENABLE_DREAM` | `true` | Enables nightly consolidation and `/dream` |
+| `dream.dream_cron` | `DREAM_CRON` | `"30 3 * * *"` | 5-field cron expression in `scheduler.timezone` |
+| `dream.dream_min_hours` | `DREAM_MIN_HOURS` | `20` | Minimum hours since the last automatic Dream (`1`–`720`) |
+| `dream.dream_min_runs` | `DREAM_MIN_RUNS` | `3` | Minimum new conversational turns waiting for automatic consolidation (`1`–`200`) |
+| `dream.dream_idle_min` | `DREAM_IDLE_MIN` | `30` | Minimum user idle minutes before automatic Dream runs (`0`–`1440`) |
+| `dream.dream_max_memories` | `DREAM_MAX_MEMORIES` | `20` | Hard cap on atomic consolidated memories per user (`5`–`100`) |
+| `dream.dream_chunk_chars` | `DREAM_CHUNK_CHARS` | `60000` | Character threshold above which gathered transcripts use parallel map-reduce (`10000`–`200000`) |
+| `dream.dream_history_keep` | `DREAM_HISTORY_KEEP` | `5` | Max pre-Dream snapshots retained per user for `/dream undo` (`1`–`30`) |
+| `dream.dream_cooldown_s` | `DREAM_COOLDOWN_S` | `300` | Cooldown between manual `/dream` or `/dream dry` runs (`0`–`3600`) |
+| `dream.dream_notify` | `DREAM_NOTIFY` | `false` | If `true`, sends a Telegram summary after automatic cycles that apply changes |
 
 ### `web`
 

@@ -33,7 +33,7 @@ def build_router(s: Settings, registry: SkillRegistry | None = None,
                  mcp_tools: list | None = None) -> Team:
     reg = coerce_mcp(s, mcp, mcp_tools)
     db = make_db(s)
-    view_db = db if s.enable_learning else None
+    team_db = db if (s.enable_memory or s.enable_learning) else None
     kw: dict = {}
     if s.enable_memory:
         # agentic: e' il router a chiamare add_memory quando l'utente dichiara un fatto (nessuna chiamata extra)
@@ -49,8 +49,10 @@ def build_router(s: Settings, registry: SkillRegistry | None = None,
         name="PicoBot",
         mode=TeamMode.coordinate,
         model=make_model(s),
-        members=[build_simple_team(s, view_db, mailbox, record_mail, mcp=reg),
-                 build_complex_team(s, registry, reg, view_db, mailbox, record_mail)],
+        members=[build_simple_team(s, team_db, mailbox, record_mail, mcp=reg),
+                 build_complex_team(s, registry, reg, team_db, mailbox, record_mail)],
+        max_iterations=s.team_max_iterations,
+        tool_call_limit=max(4, s.team_max_iterations * 2),
         tools=[*(make_summary_tools(s, doc_flow) if doc_flow is not None else []),
                *(make_schedule_tools(s, scheduler) if scheduler is not None else []),
                *(make_email_tools(s, mailbox, record_mail) if mailbox is not None else [])],
@@ -84,8 +86,8 @@ def apply_mcp(s: Settings, router: Team, registry: SkillRegistry | None, mcp: Mc
     existing = next((m for m in simple.members if m.name == "Integrations"), None)
     if mcp is not None and mcp.has_configured("simple"):
         if existing is None:
-            view_db = router.db if s.enable_learning else None
-            simple.members.append(build_integrations(s, mcp, view_db))
+            learn_db = router.db if s.enable_learning else None
+            simple.members.append(build_integrations(s, mcp, learn_db))
             simple.initialize_team()
         else:
             existing.tools = mcp.tools_for("simple")
@@ -107,7 +109,12 @@ def apply_mcp(s: Settings, router: Team, registry: SkillRegistry | None, mcp: Mc
             member.tool_hooks = complex_hooks
 
     complex_t.role = complex_team_role(complex_cat)
-    complex_t.instructions = dated(s, prompts.complex_leader_instructions(complex_cat))
+    complex_t.instructions = dated(
+        s,
+        prompts.complex_leader_instructions(
+            complex_cat, enable_critic=s.enable_critic, max_revisions=s.team_max_iterations
+        ),
+    )
 
     # 3. Router
     router.instructions = dated(

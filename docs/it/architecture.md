@@ -43,12 +43,12 @@ I canali non toccano mai Agno direttamente: parlano con `PicoBotService`
 Router (Team coordinate, modello ECONOMICO; sessione, memorie, profilo ed entita' IN SCRITTURA)
  |- risponde da solo a conversazione e domande generali ...... 1 chiamata LLM
  |- summarize_document -> workflow DocSummary (documento caricato, modello economico)
- |- SimpleTeam (modello economico; profilo in sola lettura)
+ |- SimpleTeam (modello economico; memorie, profilo ed entità in sola lettura + `search_entities`)
  |    |- Web           ricerca web e notizie (Brave + DDGS + Keenable, un motore alla volta) + estrazione pagine
  |    |- Finance       yfinance (vede i titoli seguiti)
  |    |- Coder         programmi Python (con conferma), file di testo, consegna file
  |    '- Integrations  servizi MCP collegati (creato quando almeno un server abilitato copre simple o all)
- '- ComplexTeam (modello FORTE per tutti i membri; skill; MCP su Researcher e Analyst; profilo in sola lettura)
+ '- ComplexTeam (modello FORTE per tutti i membri; `share_member_interactions=True`; loop Critic ≤ `team_max_iterations`; skill; MCP su Researcher e Analyst; memorie, profilo ed entità in sola lettura + `search_entities`)
       |- Researcher  ricerca web approfondita e servizi MCP
       |- Analyst     ragiona, analizza, calcola (codice, yfinance, MCP); passa il materiale al Writer
       |- Writer      scrive e produce il risultato finale (testo; Word/PowerPoint/Excel con codice) e lo consegna
@@ -175,7 +175,8 @@ L'estrazione del testo è deterministica (nessun LLM). I PDF scansionati senza l
 | `team.py` | Costruzione del router |
 | `agents.py` | SimpleTeam, ComplexTeam e i loro membri |
 | `prompts.py` | Tutte le istruzioni degli agenti (solo testo) |
-| `storage.py` | DB SQLite, memory manager, LearningMachine (profilo + entità) |
+| `storage.py` | DB SQLite, memory manager, LearningMachine (profilo + entità), contesto read-only e `search_entities` |
+| `dream.py` | Motore Auto Dream (consolidamento notturno su SQLite, snapshot lossless, guardia anti-wipe e undo) |
 | `skills.py`, `skills_cli.py` | Registro delle skill con ricarica a caldo; CLI di amministrazione e installazione (anche da chat) |
 | `mcp_registry.py`, `mcp_loader.py` | Registro e supervisore MCP (connect, health check, retry con backoff, `/mcp_reload`); wrapper legacy |
 | `scheduler.py` | Task cron (APScheduler + SQLite) |

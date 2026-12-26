@@ -4,6 +4,38 @@ All notable changes to PicoBot are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.1] - 2026-12-26
+
+### Added
+
+- **Auto Dream sleep-time memory consolidation (`src/picobot/dream.py`)**: 100% SQLite-based nightly consolidation
+  isolated per `user_id` with no external tools (no network, code execution, MCP or email). Runs via an APScheduler
+  system job (`dream.dream_cron`, default `30 3 * * *`) gated by `dream.dream_min_hours`, `dream.dream_min_runs`
+  and `dream.dream_idle_min` (optional Telegram summary with `dream.dream_notify: true`).
+  - Recovers blind-spot facts from completed top-level `agno_runs` (including `/simple`, `/complex`, `/riassumi`
+    and email; excluding `sched-*` runs), stripping raw tool payloads and using parallel map-reduce above
+    `dream.dream_chunk_chars`.
+  - Runs a stateless `Dreamer` agent (`LLM_DREAM_MODEL_ID` optional override, falling back to `LLM_STRONG_MODEL_ID`
+    → `LLM_MODEL_ID`) returning a Pydantic-validated `DreamPlan` JSON with deduplication, conflict resolution
+    (*recency wins*), `YYYY-MM-DD` date anchoring, hard caps (`dream.dream_max_memories`), anti-wipe safety guard
+    (aborts if `0` memories returned when `≥ 4` exist), and rich `EntityMemory` updates (`aliases`, `facts`,
+    `events`, `relationships`, `archived_at`).
+  - Saves lossless pre-Dream SQLite snapshots (`picobot_dream_runs`, keeping the newest `dream.dream_history_keep`
+    per user) with `/dream [dry|status|undo]` (Telegram/CLI, cooldown `dream.dream_cooldown_s`), REST endpoints
+    `GET /v1/dream`, `POST /v1/dream` (`429` on cooldown, `409` if disabled), `POST /v1/dream/undo` (`404` if none),
+    `archived_entities` in `GET /v1/memory`, and full cleanup on `/forget`.
+- **Read-only `search_entities` lookup tool**: exposed on `SimpleTeam` and `ComplexTeam` leaders to query
+  non-expanded or archived entities in the user's private namespace.
+
+### Changed
+
+- **Shared read-only 3-layer memory visibility**: `SimpleTeam` and `ComplexTeam` leaders now read `agno_memories`
+  alongside `PicoProfile` and `EntityMemory` in read-only mode (no extra LLM calls or write tools outside the router).
+- **Controlled daytime agentic loops (`TeamMode.coordinate`)**: wired `memory.team_max_iterations` into router/team
+  `tool_call_limit` budgets, added `memory.agent_max_tool_calls` (Critic capped at `4`) and optional
+  `memory.compress_tool_results`, enabled `share_member_interactions=True` on `ComplexTeam`, and added a bounded
+  `Critic` revision loop (`[DATI/ANALISI]` / `[TESTO/FORMATO]`).
+
 ## [0.11.0] - 2026-12-25
 
 ### Added

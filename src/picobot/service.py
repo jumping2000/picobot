@@ -5,6 +5,7 @@ import logging
 import re
 import shutil
 import tempfile
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from . import skills_cli, web
 from .config import Settings
 from .context import Reply, RunCtx, reset_ctx, set_ctx
 from .documents import DocumentError
+from .dream import DreamEngine, DreamOutcome, DreamStatus, _item_text
 from .mailbox import Mailbox, session_for
 from .mcp_registry import McpRegistry, ReloadResult, ServerStatus
 from .scheduler import Scheduler
@@ -56,7 +58,23 @@ def file_promise_notice(s: Settings, text: str, ctx: RunCtx) -> str:
 class MemoryReport:
     memories: list[str]
     profile: dict[str, str]                    # solo i campi valorizzati
-    entities: list[tuple[str, str, str]]       # (nome, tipo, descrizione)
+    entities: list[tuple[str, str, str]]       # (nome, tipo, descrizione [+ fatti/eventi se presenti])
+    archived_entities: int = 0
+
+
+def _format_entity_desc(e) -> str:
+    base = (e.description or "").strip()
+    facts = [_item_text(x) for x in (getattr(e, "facts", None) or []) if _item_text(x)]
+    events = [_item_text(x) for x in (getattr(e, "events", None) or []) if _item_text(x)]
+    extras: list[str] = []
+    if facts:
+        extras.append("fatti: " + "; ".join(facts[:3]))
+    if events:
+        extras.append("eventi: " + "; ".join(events[:2]))
+    if not extras:
+        return base
+    suffix = "[" + " | ".join(extras) + "]"
+    return f"{base} {suffix}" if base else suffix
 
 
 class PicoBotService:
@@ -69,6 +87,9 @@ class PicoBotService:
         self.mcp = McpRegistry(settings)           # supervisore MCP (health-check, retry, reload)
         self._mcp_seen: int = 0
         self.registry = SkillRegistry(settings)    # skill globali, ricaricate a caldo
+        self.dream: DreamEngine | None = None
+        self._user_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._active_users: Counter[str] = Counter()
 
     async def start(self) -> None:
         self.s.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -79,14 +100,23 @@ class PicoBotService:
         await self.mcp.start()
         self._mcp_seen = self.mcp.version
         self.doc_flow = build_doc_workflow(self.s)
-        self.scheduler = Scheduler(self.s, self._ask_text)   # prima del router: i suoi tool lo usano
+        self.scheduler = Scheduler(self.s, self._ask_text, dream_fn=self.dream_cron_tick)   # prima del router: i suoi tool lo usano
         self.mailbox = Mailbox(self.s) if self.s.email_enabled else None   # prima del router: i suoi tool lo usano
         self.team = build_router(self.s, self.registry, mcp=self.mcp, doc_flow=self.doc_flow,
                                  scheduler=self.scheduler, mailbox=self.mailbox,
                                  record_mail=self.record_outgoing_mail)
         self.team.initialize_team()   # necessario per leggere/scrivere sessioni fuori da un run (riassunti)
-        logger.info("PicoBot pronto (modello=%s, strong=%s, mcp=%d, allow_code=%s, trace=%s, log=%s/%s).",
-                    self.s.llm_model_id, self.s.strong_model_id, self.mcp.connected_count(), self.s.allow_code,
+        self.dream = DreamEngine(
+            self.s,
+            self.team.db,
+            self.team.memory_manager,
+            self.team.learning,
+            user_locks=self._user_locks,
+            active_users=self._active_users,
+        )
+        logger.info("PicoBot pronto (modello=%s, strong=%s, dream=%s, mcp=%d, allow_code=%s, trace=%s, log=%s/%s).",
+                    self.s.llm_model_id, self.s.strong_model_id, self.s.dream_model_id,
+                    self.mcp.connected_count(), self.s.allow_code,
                     self.s.trace_enabled, self.s.log_level, self.s.log_format)
 
     async def stop(self) -> None:
@@ -114,6 +144,7 @@ class PicoBotService:
         run_sid = session_id if target == "auto" else f"{session_id}:{target}"
         token = set_ctx(ctx)
         self.mcp.request_started()
+        self._active_users[user_id] += 1
         t0, out, err = time.monotonic(), None, None
         try:
             out = await runner.arun(text, user_id=user_id, session_id=run_sid)
@@ -121,6 +152,9 @@ class PicoBotService:
             err = e
             raise
         finally:
+            self._active_users[user_id] -= 1
+            if self._active_users[user_id] <= 0:
+                self._active_users.pop(user_id, None)
             self.mcp.request_finished()
             self._trace(out, text, ctx, session_id, target, time.monotonic() - t0, err)   # col ctx: req nel log
             reset_ctx(token)
@@ -274,7 +308,7 @@ class PicoBotService:
         """Memorie, profilo ed entita' dell'utente (per /memory e GET /v1/memory)."""
         assert self.team is not None
         memories = await self.memories(user_id) if self.team.memory_manager is not None else []
-        profile, entities = {}, []
+        profile, entities, archived_count = {}, [], 0
         lm = self.team.learning if self.s.enable_learning else None
         if lm is not None:
             p = await lm.user_profile_store.aget(user_id=user_id)
@@ -282,13 +316,37 @@ class PicoBotService:
                 profile = {f.name: str(v) for f in dataclasses.fields(p)
                            if f.name not in _PROFILE_META and (v := getattr(p, f.name, None))}
             ents = await lm.entity_memory_store.alist_entities(user_id=user_id, namespace="user", limit=50)
-            entities = [(e.name, e.entity_type or "", e.description or "") for e in ents or []]
-        return MemoryReport(memories, profile, entities)
+            entities = [(e.name, e.entity_type or "", _format_entity_desc(e)) for e in ents or []]
+            all_ents = await lm.entity_memory_store.alist_entities(
+                user_id=user_id, namespace="user", limit=100, include_archived=True
+            )
+            archived_count = sum(1 for e in all_ents or [] if getattr(e, "archived_at", None))
+        return MemoryReport(memories, profile, entities, archived_entities=archived_count)
 
     async def forget(self, user_id: str) -> None:
-        """Cancella memorie, profilo ed entita' dell'utente. Solleva se una parte non viene cancellata."""
+        """Cancella memorie, profilo, entita' e storico Dream dell'utente. Solleva se una parte non viene cancellata."""
         assert self.team is not None
-        if self.s.enable_learning and self.team.db is not None:
-            self.team.db.delete_user_learnings(user_id)          # profilo + entita' (namespace privato)
-        if self.team.memory_manager is not None:
-            await self.team.memory_manager.aclear_user_memories(user_id=user_id)
+        async with self._user_locks[user_id]:
+            if self.s.enable_learning and self.team.db is not None:
+                self.team.db.delete_user_learnings(user_id)          # profilo + entita' (namespace privato)
+            if self.team.memory_manager is not None:
+                await self.team.memory_manager.aclear_user_memories(user_id=user_id)
+            if self.dream is not None:
+                self.dream.purge_user(user_id)
+
+    async def dream_run(self, user_id: str, *, dry_run: bool = False) -> DreamOutcome:
+        assert self.dream is not None, "start() non chiamato"
+        return await self.dream.run(user_id, trigger="dry_run" if dry_run else "manual", dry_run=dry_run)
+
+    async def dream_status(self, user_id: str) -> DreamStatus:
+        assert self.dream is not None, "start() non chiamato"
+        return self.dream.status(user_id)
+
+    async def dream_undo(self, user_id: str) -> str:
+        assert self.dream is not None, "start() non chiamato"
+        return await self.dream.undo(user_id)
+
+    async def dream_cron_tick(self) -> list[tuple[str, str]]:
+        if self.dream is None:
+            return []
+        return await self.dream.run_scheduled_cycle()

@@ -18,6 +18,7 @@ from .context import RunCtx
 logger = logging.getLogger(__name__)
 Notifier = Callable[[str, str], Awaitable[None]]  # (target, testo)
 RunFn = Callable[..., Awaitable[str]]
+DreamFn = Callable[[], Awaitable[list[tuple[str, str]]]]
 
 
 class ScheduleError(ValueError):
@@ -41,8 +42,8 @@ def format_schedules(rows: list[dict]) -> str:
 
 
 class Scheduler:
-    def __init__(self, s: Settings, run_fn: RunFn):
-        self.s, self.run_fn = s, run_fn
+    def __init__(self, s: Settings, run_fn: RunFn, dream_fn: DreamFn | None = None):
+        self.s, self.run_fn, self.dream_fn = s, run_fn, dream_fn
         self.notifiers: dict[str, Notifier] = {}
         self._aps = AsyncIOScheduler(timezone=s.timezone)
         self._known: dict[int, str] = {}  # id -> cron attivo
@@ -159,8 +160,38 @@ class Scheduler:
     async def _fire(self, sid: int) -> None:
         await self.run_now(sid)
 
+    async def _fire_dream(self) -> None:
+        if self.dream_fn is None:
+            return
+        try:
+            results = await self.dream_fn()
+        except Exception:
+            logger.exception("Ciclo Dream automatico fallito")
+            return
+        if not self.s.dream_notify:
+            return
+        notifier = self.notifiers.get("telegram")
+        if not notifier:
+            return
+        for uid, summary in results:
+            if uid.isdigit() and (self.s.allow_all_users or int(uid) in self.s.allowed_ids):
+                try:
+                    await notifier(uid, f"[Dream] Consolidamento memoria completato:\n{summary}")
+                except Exception:
+                    logger.exception("Notifica Dream fallita per utente=%s", uid)
+
     async def start(self) -> None:
         self._aps.add_job(self.sync, "interval", seconds=30, id="sync", max_instances=1)
+        if self.s.enable_dream and self.dream_fn is not None:
+            self._aps.add_job(
+                self._fire_dream,
+                self.validate_quiet(self.s.dream_cron),
+                id="dream",
+                misfire_grace_time=3600,
+                coalesce=True,
+                max_instances=1,
+            )
+            logger.info("Auto Dream schedulato: [%s] (%s)", self.s.dream_cron, self.s.timezone)
         self._aps.start()
         await self.sync()
         logger.info("Scheduler attivo (%d job).", len(self._known))
